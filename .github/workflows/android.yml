@@ -24,8 +24,12 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - run: scripts/format-kotlin.sh --dry-run --set-exit-if-changed
-      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assemblePreview
       - uses: actions/upload-artifact@v4
         with:
           name: flashstrip-android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flashstrip-android-preview
+          path: app/build/outputs/apk/preview/app-preview.apk

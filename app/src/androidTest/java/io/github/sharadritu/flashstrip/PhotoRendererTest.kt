@@ -38,7 +38,7 @@ class PhotoRendererTest {
         val source = photo(0xFFAC6246.toInt())
         try {
             val colors =
-                Look.entries.map { look ->
+                Look.entries.associateWith { look ->
                     val bitmap =
                         renderer.render(Draft(SinglePhoto(source), EditOptions(look = look)), 240)
                     try {
@@ -49,20 +49,21 @@ class PhotoRendererTest {
                         bitmap.recycle()
                     }
                 }
-            assertNotEquals(colors[0], colors[1])
-            assertNotEquals(colors[1], colors[2])
-            assertEquals(Color.red(colors[2]), Color.green(colors[2]))
-            assertEquals(Color.green(colors[2]), Color.blue(colors[2]))
+            assertNotEquals(colors.getValue(Look.Original), colors.getValue(Look.Digicam))
+            assertNotEquals(colors.getValue(Look.Digicam), colors.getValue(Look.WarmFilm))
+            val mono = colors.getValue(Look.Monochrome)
+            assertEquals(Color.red(mono), Color.green(mono))
+            assertEquals(Color.green(mono), Color.blue(mono))
         } finally {
             source.delete()
         }
     }
 
     @Test
-    fun bothLayoutsExportAllFourPhotosAndPinkBorder() {
+    fun everyLayoutExportsAllFourPhotosAndPinkBorder() {
         val files = listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW).map(::photo)
         try {
-            val session = BoothPhotos(files[0], files[1], files[2], files[3])
+            val session = PhotoSequence(files[0], files[1], files[2], files[3])
             BoothLayout.entries.forEach { layout ->
                 val bitmap =
                     renderer.render(
@@ -71,8 +72,15 @@ class PhotoRendererTest {
                     )
                 try {
                     assertEquals(FrameTone.Pink.argb, bitmap.getPixel(0, 0))
-                    assertEquals(if (layout == BoothLayout.Strip) 200 else 600, bitmap.width)
-                    assertEquals(600, bitmap.height)
+                    val expected =
+                        when (layout) {
+                            BoothLayout.Strip -> 200 to 600
+                            BoothLayout.Grid -> 600 to 600
+                            BoothLayout.FilmStrip -> 600 to 216
+                            BoothLayout.Postcard -> 480 to 600
+                        }
+                    assertEquals(expected.first, bitmap.width)
+                    assertEquals(expected.second, bitmap.height)
                     val colors =
                         boothComposition(layout, 600).frames.map {
                             bitmap.getPixel(
@@ -101,7 +109,7 @@ class PhotoRendererTest {
             val session = SinglePhoto(source, 1793491200000L)
             val plain = renderer.render(Draft(session, EditOptions()), 600)
             val stamped = renderer.render(Draft(session, EditOptions(timestamp = true)), 600)
-            val booth = BoothPhotos(source, source, source, source)
+            val booth = PhotoSequence(source, source, source, source)
             val caption =
                 renderer.render(Draft(booth, EditOptions(caption = "Saturday together")), 600)
             val noCaption = renderer.render(Draft(booth, EditOptions()), 600)
@@ -215,6 +223,182 @@ class PhotoRendererTest {
             }
         } finally {
             bitmap.recycle()
+            source.delete()
+        }
+    }
+
+    @Test
+    fun zeroStrengthRemovesEveryLookIncludingTextureAndGlow() {
+        val source = File(context.cacheDir, "strength-${UUID.randomUUID()}.png")
+        val sample = SampleScene.draw()
+        source.outputStream().use { sample.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        sample.recycle()
+        val original =
+            renderer.render(Draft(SinglePhoto(source), EditOptions(look = Look.Original)), 300)
+        try {
+            Look.entries.forEach { look ->
+                val disabled =
+                    renderer.render(
+                        Draft(SinglePhoto(source), EditOptions(look = look, strength = 0f)),
+                        300,
+                    )
+                try {
+                    assertTrue("${look.name} at zero strength", original.sameAs(disabled))
+                } finally {
+                    disabled.recycle()
+                }
+            }
+        } finally {
+            original.recycle()
+            source.delete()
+        }
+    }
+
+    @Test
+    fun catalogSamplesAreRenderedAndDistinct() {
+        val samples = renderer.samples()
+        try {
+            assertEquals(25, samples.size)
+            val signatures =
+                samples.values.map { bitmap ->
+                    assertEquals(132, bitmap.width)
+                    assertEquals(166, bitmap.height)
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    pixels.contentHashCode()
+                }
+            assertEquals(25, signatures.toSet().size)
+        } finally {
+            samples.values.forEach { it.recycle() }
+        }
+    }
+
+    @Test
+    fun doubleExposureBlendModesCombineTwoSourcesWithoutEditingThem() {
+        val first = photo(Color.RED)
+        val second = photo(Color.BLUE)
+        val firstBytes = first.readBytes()
+        val secondBytes = second.readBytes()
+        try {
+            val colors =
+                ExposureBlend.entries.associateWith { blend ->
+                    val bitmap =
+                        renderer.render(
+                            Draft(
+                                DoubleExposure(first, second),
+                                EditOptions(look = Look.Original, blend = blend),
+                            ),
+                            240,
+                        )
+                    try {
+                        bitmap.getPixel(90, 120)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            val soft = colors.getValue(ExposureBlend.Soft)
+            assertTrue(Color.red(soft) in 125..130 && Color.blue(soft) in 125..130)
+            val screen = colors.getValue(ExposureBlend.Screen)
+            assertEquals(255, Color.red(screen))
+            assertTrue(Color.blue(screen) in 125..130)
+            val multiply = colors.getValue(ExposureBlend.Multiply)
+            assertTrue(
+                "Multiply pixel: ${Integer.toHexString(multiply)}",
+                Color.red(multiply) in 125..130 && Color.blue(multiply) == 0,
+            )
+            ExposureBlend.entries.forEach { blend ->
+                val bitmap =
+                    renderer.render(
+                        Draft(
+                            DoubleExposure(first, second),
+                            EditOptions(
+                                look = Look.Original,
+                                blend = blend,
+                                exposureBalance = 0f,
+                                border = FrameTone.Ink,
+                            ),
+                        ),
+                        240,
+                    )
+                try {
+                    assertEquals(
+                        "Zero balance must preserve the first exposure",
+                        Color.RED,
+                        bitmap.getPixel(90, 120),
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            assertArrayEquals(firstBytes, first.readBytes())
+            assertArrayEquals(secondBytes, second.readBytes())
+        } finally {
+            first.delete()
+            second.delete()
+        }
+    }
+
+    @Test
+    fun printFramesAndLightLeaksChangeTheFinishedPhoto() {
+        val source = photo(Color.GRAY)
+        try {
+            val base = EditOptions(look = Look.Original)
+            val plain = renderer.render(Draft(SinglePhoto(source), base), 300)
+            try {
+                LightLeak.entries
+                    .filter { it != LightLeak.None }
+                    .forEach { leak ->
+                        val leaked =
+                            renderer.render(Draft(SinglePhoto(source), base.copy(leak = leak)), 300)
+                        try {
+                            assertFalse(plain.sameAs(leaked))
+                        } finally {
+                            leaked.recycle()
+                        }
+                    }
+                PhotoFrame.entries
+                    .filter { it != PhotoFrame.None }
+                    .forEach { frame ->
+                        val framed =
+                            renderer.render(
+                                Draft(
+                                    SinglePhoto(source),
+                                    base.copy(frame = frame, border = FrameTone.Cherry),
+                                ),
+                                300,
+                            )
+                        try {
+                            assertEquals(FrameTone.Cherry.argb, framed.getPixel(0, 0))
+                        } finally {
+                            framed.recycle()
+                        }
+                    }
+            } finally {
+                plain.recycle()
+            }
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun decodeLimitsMemoryForLargeSourceImages() {
+        val source = File(context.cacheDir, "large-${UUID.randomUUID()}.jpg")
+        val large =
+            Bitmap.createBitmap(3000, 4000, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.CYAN)
+            }
+        source.outputStream().use { large.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        large.recycle()
+        try {
+            val small = renderer.decode(source, 200)
+            try {
+                assertEquals(150, small.width)
+                assertEquals(200, small.height)
+            } finally {
+                small.recycle()
+            }
+        } finally {
             source.delete()
         }
     }

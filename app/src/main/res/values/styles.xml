@@ -2,9 +2,9 @@
     <style name="Theme.Flashstrip" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#E9E6F2</item>
-        <item name="android:navigationBarColor">#E9E6F2</item>
+        <item name="android:statusBarColor">#F6E7EB</item>
+        <item name="android:navigationBarColor">#F6E7EB</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:colorAccent">#7153C1</item>
+        <item name="android:colorAccent">#AA3454</item>
     </style>
 </resources>

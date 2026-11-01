@@ -45,11 +45,29 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     Look.entries.firstOrNull { it.name == preferences.getString("look", null) }
                         ?: Look.Digicam,
                 timestamp = preferences.getBoolean("timestamp", false),
+                strength = preferences.getFloat("strength", 1f).coerceIn(0f, 1f),
+                ratio =
+                    PhotoRatio.entries.firstOrNull {
+                        it.name == preferences.getString("ratio", null)
+                    } ?: PhotoRatio.Portrait,
             ),
         )
     }
     var busy by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf<Draft?>(null) }
+    var favorites by remember {
+        mutableStateOf(
+            Look.entries
+                .filter {
+                    it.name in preferences.getStringSet("favoriteLooks", emptySet()).orEmpty()
+                }
+                .toSet(),
+        )
+    }
+    fun favorite(look: Look) {
+        favorites = if (look in favorites) favorites - look else favorites + look
+        preferences.edit().putStringSet("favoriteLooks", favorites.map { it.name }.toSet()).apply()
+    }
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -59,12 +77,14 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
         model.back()
     }
     fun rememberOptions(value: EditOptions) {
-        if (value.look != options.look || value.timestamp != options.timestamp) {
-            options = options.copy(look = value.look, timestamp = value.timestamp)
+        if (value.copy(caption = "") != options) {
+            options = value.copy(caption = "")
             preferences
                 .edit()
                 .putString("look", value.look.name)
                 .putBoolean("timestamp", value.timestamp)
+                .putFloat("strength", value.strength)
+                .putString("ratio", value.ratio.name)
                 .apply()
         }
     }
@@ -129,8 +149,14 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
             Screen.Camera ->
                 CameraScreen(
                     options = options,
+                    renderer = renderer,
                     storage = storage,
                     busy = busy,
+                    mode = model.captureMode,
+                    onMode = { model.captureMode = it },
+                    favorites = favorites,
+                    onFavorite = ::favorite,
+                    lastSource = model.lastDraft?.photos?.sources?.first(),
                     onOptions = { rememberOptions(it) },
                     onCaptured = { model.accept(it, options) },
                     onImport = {
@@ -147,8 +173,13 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                 val frame = boothComposition(screen.options.layout, 1000).frames.first()
                 CameraScreen(
                     options = screen.options,
+                    renderer = renderer,
                     storage = storage,
                     busy = busy,
+                    mode = CaptureMode.Photo,
+                    onMode = {},
+                    favorites = favorites,
+                    onFavorite = ::favorite,
                     onOptions = {},
                     onCaptured = { model.accept(it, screen.options) },
                     onImport = {},
@@ -162,6 +193,8 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     draft = screen.draft,
                     renderer = renderer,
                     busy = busy,
+                    favorites = favorites,
+                    onFavorite = ::favorite,
                     onOptions = {
                         model.update(it)
                         rememberOptions(it)
@@ -185,11 +218,15 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
         }
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter)
+            Modifier.align(
+                    if (model.screen is Screen.Review) Alignment.BottomCenter
+                    else Alignment.TopCenter,
+                )
                 .padding(
                     start = 12.dp,
                     end = 12.dp,
-                    bottom = if (model.screen is Screen.Review) 76.dp else 160.dp,
+                    bottom = if (model.screen is Screen.Review) 76.dp else 0.dp,
+                    top = if (model.screen is Screen.Review) 0.dp else 62.dp,
                 ),
         )
     }

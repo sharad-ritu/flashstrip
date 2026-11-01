@@ -1,12 +1,11 @@
 package io.github.sharadritu.flashstrip
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,32 +19,45 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.io.File
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private sealed interface PreviewState {
-    data object Loading : PreviewState
+    data class Rendering(val previous: Bitmap?) : PreviewState
 
     data class Ready(val bitmap: Bitmap) : PreviewState
 
     data object Failed : PreviewState
+}
+
+private enum class EditTab {
+    Looks,
+    Adjust,
+    Blend,
+    Frame,
+    Finish,
 }
 
 @Composable
@@ -53,297 +65,607 @@ fun ReviewScreen(
     draft: Draft,
     renderer: PhotoRenderer,
     busy: Boolean,
+    favorites: Set<Look>,
+    onFavorite: (Look) -> Unit,
     onOptions: (EditOptions) -> Unit,
     onBack: () -> Unit,
     onRetake: (Pose) -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val booth = draft.photos is BoothPhotos
+    val sequence = draft.photos is PhotoSequence
+    val double = draft.photos is DoubleExposure
     val focus = LocalFocusManager.current
-    val previewHeight =
-        with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } *
-            if (booth) .40f else .42f
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var original by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    var sizesOpen by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(EditTab.Looks) }
+    val tabs = if (double) EditTab.entries else EditTab.entries.filter { it != EditTab.Blend }
+    val options = draft.options
     val preview by
-        produceState<PreviewState>(PreviewState.Loading, draft, original, retry) {
-            value = PreviewState.Loading
-            delay(100)
+        produceState<PreviewState>(PreviewState.Rendering(null), draft, original, retry) {
+            val prior =
+                when (val current = value) {
+                    is PreviewState.Ready -> current.bitmap
+                    is PreviewState.Rendering -> current.previous
+                    PreviewState.Failed -> null
+                }
+            value = PreviewState.Rendering(prior)
+            delay(150)
             value =
                 try {
-                    val bitmap =
-                        withContext(Dispatchers.Default) {
-                            if (original) renderer.decode(draft.photos.sources.single(), 1400)
-                            else renderer.render(draft, 1000)
-                        }
-                    PreviewState.Ready(bitmap)
+                    val effective =
+                        if (original)
+                            draft.copy(
+                                options =
+                                    options.copy(
+                                        look = Look.Original,
+                                        strength = 1f,
+                                        leak = LightLeak.None,
+                                        timestamp = false,
+                                    ),
+                            )
+                        else draft
+                    PreviewState.Ready(
+                        withContext(Dispatchers.Default) { renderer.render(effective, 1100) },
+                    )
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
                     PreviewState.Failed
                 }
         }
-    fun update(options: EditOptions) {
+    val bitmap =
+        when (val current = preview) {
+            is PreviewState.Ready -> current.bitmap
+            is PreviewState.Rendering -> current.previous
+            PreviewState.Failed -> null
+        }
+    fun update(value: EditOptions) {
         original = false
-        onOptions(options)
+        onOptions(value)
     }
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(end = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, enabled = !busy) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to camera")
             }
+            val title =
+                when (val photos = draft.photos) {
+                    is SinglePhoto -> "Your photo"
+                    is DoubleExposure -> "Double exposure"
+                    is PhotoSequence ->
+                        if (photos.kind == SequenceKind.Burst) "Your burst" else "Your photo booth"
+                }
             Text(
-                if (booth) "Your photo booth" else "Your photo",
+                title,
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!booth)
-                TextButton(onClick = { original = !original }, enabled = !busy) {
-                    Text(if (original) "Show edit" else "Original")
-                }
-        }
-        LazyColumn(
-            Modifier.weight(1f).testTag("review-controls"),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            item {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(previewHeight)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when (val image = preview) {
-                        PreviewState.Loading -> CircularProgressIndicator()
-                        PreviewState.Failed ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Outlined.BrokenImage, null, Modifier.size(36.dp))
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    "This photo could not be opened. Try another photo.",
-                                    textAlign = TextAlign.Center,
-                                )
-                                TextButton(onClick = { retry++ }) { Text("Retry") }
-                            }
-                        is PreviewState.Ready ->
-                            Image(
-                                image.bitmap.asImageBitmap(),
-                                if (original) "Original photo" else "Finished photo",
-                                Modifier.fillMaxSize().testTag("photo-preview"),
-                                contentScale = ContentScale.Fit,
-                            )
-                    }
-                    if (busy)
-                        CircularProgressIndicator(
-                            Modifier.background(Paper, CircleShape).padding(12.dp),
-                        )
-                    if (original)
-                        SuggestionChip(
-                            onClick = { original = false },
-                            label = { Text("Original photo") },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
-                }
+            TextButton(
+                onClick = { original = !original },
+                enabled = !busy,
+                modifier = Modifier.testTag("compare-photo"),
+            ) {
+                Icon(Icons.Outlined.Compare, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (original) "Show edit" else "Compare", fontSize = 12.sp)
             }
-            if (booth)
-                item {
-                    Column(Modifier.padding(horizontal = 24.dp)) {
-                        Text(
-                            "Tap a photo to retake it",
-                            color = Muted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pose.entries.forEach { pose ->
-                                Box(
-                                    Modifier.weight(1f)
-                                        .aspectRatio(4f / 3)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Paper)
-                                        .clickable(enabled = !busy) { onRetake(pose) }
-                                        .testTag("retake-${pose.number}")
-                                        .semantics {
-                                            contentDescription = "Retake photo ${pose.number}"
-                                        },
+        }
+        if (!keyboard)
+            Box(
+                Modifier.weight(1.1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null)
+                    Image(
+                        bitmap.asImageBitmap(),
+                        if (original) "Original colors" else "Finished photo",
+                        Modifier.fillMaxSize()
+                            .clickable(enabled = !busy) { zoom = true }
+                            .testTag("photo-preview"),
+                        contentScale = ContentScale.Fit,
+                    )
+                if (preview == PreviewState.Failed)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.BrokenImage, null, Modifier.size(32.dp))
+                        Text("This photo could not be opened.", Modifier.padding(12.dp))
+                        TextButton(onClick = { retry++ }) { Text("Retry") }
+                    }
+                if (preview is PreviewState.Rendering || busy)
+                    CircularProgressIndicator(
+                        Modifier.align(
+                                if (bitmap == null) Alignment.Center else Alignment.BottomEnd,
+                            )
+                            .background(Paper.copy(alpha = .9f), CircleShape)
+                            .padding(10.dp)
+                            .size(22.dp),
+                        strokeWidth = 2.dp,
+                    )
+                if (original)
+                    Text(
+                        "Original colors",
+                        Modifier.align(Alignment.BottomCenter)
+                            .background(Paper, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink,
+                    )
+                else if (bitmap != null && !busy)
+                    Icon(
+                        Icons.Outlined.ZoomIn,
+                        "Enlarge photo",
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .background(Paper.copy(alpha = .88f), CircleShape)
+                            .padding(6.dp)
+                            .size(20.dp),
+                        tint = Cherry,
+                    )
+            }
+        ScrollableTabRow(
+            selectedTabIndex = tabs.indexOf(tab),
+            containerColor = Shell,
+            contentColor = Cherry,
+            edgePadding = 12.dp,
+            divider = {},
+        ) {
+            tabs.forEach { value ->
+                Tab(
+                    selected = tab == value,
+                    onClick = {
+                        focus.clearFocus()
+                        tab = value
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.testTag("edit-${value.name}"),
+                    text = { Text(value.name, fontSize = 13.sp) },
+                )
+            }
+        }
+        key(tab) {
+            LazyColumn(
+                Modifier.weight(if (keyboard) 1f else .72f).fillMaxWidth().testTag("edit-panel"),
+                contentPadding = PaddingValues(bottom = 12.dp),
+            ) {
+                when (tab) {
+                    EditTab.Looks -> {
+                        item {
+                            LookDock(
+                                options,
+                                renderer,
+                                draft.photos.sources.first(),
+                                favorites,
+                                !busy,
+                                ::update,
+                                onFavorite,
+                            )
+                        }
+                        item {
+                            StrengthControl("Filter strength", options.strength, !busy) {
+                                update(options.copy(strength = it))
+                            }
+                        }
+                    }
+                    EditTab.Adjust -> {
+                        item {
+                            StrengthControl("Filter strength", options.strength, !busy) {
+                                update(options.copy(strength = it))
+                            }
+                        }
+                        item {
+                            ToggleRow("Film grain", options.grainEnabled, !busy) {
+                                update(options.copy(grainEnabled = it))
+                            }
+                        }
+                        item {
+                            ToggleRow("Vignette", options.vignetteEnabled, !busy) {
+                                update(options.copy(vignetteEnabled = it))
+                            }
+                        }
+                        item { PanelLabel("Light leak") }
+                        item {
+                            ChoiceStrip(
+                                LightLeak.entries,
+                                options.leak,
+                                { it.label },
+                                !busy,
+                                "leak",
+                            ) {
+                                update(options.copy(leak = it))
+                            }
+                        }
+                    }
+                    EditTab.Blend -> {
+                        item { PanelLabel("Blend the two exposures") }
+                        item {
+                            ChoiceStrip(
+                                ExposureBlend.entries,
+                                options.blend,
+                                { it.label },
+                                !busy,
+                                "blend",
+                            ) {
+                                update(options.copy(blend = it))
+                            }
+                        }
+                        item {
+                            StrengthControl("Second exposure", options.exposureBalance, !busy) {
+                                update(options.copy(exposureBalance = it))
+                            }
+                        }
+                    }
+                    EditTab.Frame -> {
+                        if (sequence) {
+                            item { PanelLabel("Choose a layout") }
+                            item {
+                                ChoiceStrip(
+                                    BoothLayout.entries,
+                                    options.layout,
+                                    { it.label },
+                                    !busy,
+                                    "layout",
                                 ) {
-                                    Thumbnail(draft.photos.sources[pose.ordinal], renderer)
-                                    Icon(
-                                        Icons.Outlined.Refresh,
-                                        null,
-                                        Modifier.align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                            .size(19.dp)
-                                            .background(Color.Black.copy(alpha = .4f), CircleShape),
-                                        tint = Color.White,
+                                    update(
+                                        options.copy(
+                                            layout = it,
+                                            border =
+                                                if (
+                                                    it == BoothLayout.FilmStrip &&
+                                                        options.border == FrameTone.Pearl
+                                                )
+                                                    FrameTone.Ink
+                                                else options.border,
+                                        ),
                                     )
                                 }
                             }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
-                }
-            item {
-                LookSelector(draft.options.look, !busy) { update(draft.options.copy(look = it)) }
-            }
-            if (booth) {
-                item {
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SingleChoiceSegmentedButtonRow {
-                            BoothLayout.entries.forEachIndexed { index, layout ->
-                                SegmentedButton(
-                                    selected = draft.options.layout == layout,
-                                    onClick = { update(draft.options.copy(layout = layout)) },
-                                    enabled = !busy,
-                                    shape = SegmentedButtonDefaults.itemShape(index, 2),
-                                    icon = {},
+                            item {
+                                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                    Text(
+                                        "Tap a photo to retake it",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Muted,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Pose.entries.forEach { pose ->
+                                            Box(
+                                                Modifier.weight(1f)
+                                                    .aspectRatio(4f / 3)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable(enabled = !busy) { onRetake(pose) }
+                                                    .testTag("retake-${pose.number}")
+                                                    .semantics {
+                                                        contentDescription =
+                                                            "Retake photo ${pose.number}"
+                                                    },
+                                            ) {
+                                                SourceThumbnail(
+                                                    draft.photos.sources[pose.ordinal],
+                                                    renderer,
+                                                    Modifier.fillMaxSize(),
+                                                )
+                                                Icon(
+                                                    Icons.Outlined.Refresh,
+                                                    null,
+                                                    Modifier.align(Alignment.BottomEnd)
+                                                        .padding(3.dp)
+                                                        .background(
+                                                            Color.Black.copy(alpha = .4f),
+                                                            CircleShape,
+                                                        )
+                                                        .size(18.dp),
+                                                    tint = Color.White,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            item { PanelLabel("Photo shape") }
+                            item {
+                                ChoiceStrip(
+                                    PhotoRatio.entries,
+                                    options.ratio,
+                                    { it.label },
+                                    !busy && options.frame != PhotoFrame.Instant,
+                                    "ratio",
                                 ) {
-                                    Text(layout.label)
+                                    update(options.copy(ratio = it))
+                                }
+                            }
+                            item { PanelLabel("Make it a print") }
+                            item {
+                                ChoiceStrip(
+                                    PhotoFrame.entries,
+                                    options.frame,
+                                    { it.label },
+                                    !busy,
+                                    "frame",
+                                ) {
+                                    update(options.copy(frame = it))
+                                }
+                            }
+                        }
+                        if (sequence || options.frame != PhotoFrame.None) {
+                            item { PanelLabel("Paper color · ${options.border.label}") }
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(FrameTone.entries.size) { index ->
+                                        val tone = FrameTone.entries[index]
+                                        Box(
+                                            Modifier.size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(tone.argb))
+                                                .border(
+                                                    if (options.border == tone) 2.dp else 1.dp,
+                                                    if (options.border == tone) Cherry else Rim,
+                                                    CircleShape,
+                                                )
+                                                .clickable(enabled = !busy) {
+                                                    update(options.copy(border = tone))
+                                                }
+                                                .testTag("border-${tone.name}")
+                                                .semantics {
+                                                    selected = options.border == tone
+                                                    contentDescription = "${tone.label} border"
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (options.border == tone)
+                                                Icon(
+                                                    Icons.Outlined.Check,
+                                                    null,
+                                                    tint = if (tone.dark) Color.White else Ink,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Border", Modifier.weight(1f))
-                        FrameTone.entries.forEach { tone ->
-                            IconButton(
-                                onClick = { update(draft.options.copy(border = tone)) },
-                                enabled = !busy,
-                                modifier =
-                                    Modifier.padding(start = 8.dp)
-                                        .size(48.dp)
-                                        .background(Color(tone.argb), CircleShape)
-                                        .border(
-                                            if (draft.options.border == tone) 2.dp else 1.dp,
-                                            if (draft.options.border == tone) Violet
-                                            else Color.Black.copy(alpha = .15f),
-                                            CircleShape,
-                                        )
-                                        .testTag("border-${tone.name}")
-                                        .semantics {
-                                            selected = draft.options.border == tone
-                                            contentDescription = "${tone.label} border"
-                                        },
-                            ) {
-                                if (draft.options.border == tone)
-                                    Icon(Icons.Outlined.Check, null, tint = Ink)
-                            }
-                        }
-                    }
-                }
-                item {
-                    OutlinedTextField(
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                        value = draft.options.caption,
-                        onValueChange = { update(draft.options.copy(caption = it.take(36))) },
-                        enabled = !busy,
-                        singleLine = true,
-                        label = { Text("Add a caption") },
-                        placeholder = { Text("Saturday with the girls") },
-                        modifier =
-                            Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("caption"),
-                    )
-                }
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Date stamp", Modifier.weight(1f))
-                    Switch(
-                        checked = draft.options.timestamp,
-                        onCheckedChange = { update(draft.options.copy(timestamp = it)) },
-                        enabled = !busy,
-                        modifier = Modifier.semantics { contentDescription = "Date stamp" },
-                    )
-                }
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Photo size", Modifier.weight(1f))
-                    Box {
-                        TextButton(onClick = { sizesOpen = true }, enabled = !busy) {
-                            Text("${draft.options.size.label} · ${draft.options.size.longEdge}px")
-                        }
-                        DropdownMenu(
-                            expanded = sizesOpen,
-                            onDismissRequest = { sizesOpen = false },
-                        ) {
-                            ExportSize.entries.forEach { size ->
-                                DropdownMenuItem(
-                                    text = { Text("${size.label} · ${size.longEdge}px") },
-                                    onClick = {
-                                        sizesOpen = false
-                                        update(draft.options.copy(size = size))
+                    EditTab.Finish -> {
+                        if (sequence || options.frame == PhotoFrame.Instant)
+                            item {
+                                OutlinedTextField(
+                                    value = options.caption,
+                                    onValueChange = {
+                                        update(options.copy(caption = shortCaption(it)))
                                     },
+                                    enabled = !busy,
+                                    singleLine = true,
+                                    label = { Text("Add a caption") },
+                                    placeholder = { Text("Saturday with the girls") },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions =
+                                        KeyboardActions(onDone = { focus.clearFocus() }),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                                            .testTag("caption"),
                                 )
                             }
+                        item {
+                            ToggleRow("Date stamp", options.timestamp, !busy) {
+                                update(options.copy(timestamp = it))
+                            }
+                        }
+                        item { PanelLabel("Export size") }
+                        item {
+                            ChoiceStrip(
+                                ExportSize.entries,
+                                options.size,
+                                { "${it.label} · ${it.longEdge}px" },
+                                !busy,
+                                "size",
+                            ) {
+                                update(options.copy(size = it))
+                            }
+                        }
+                        item {
+                            Text(
+                                "PNG with your chosen look, frame, and decorations. Original files stay untouched.",
+                                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
                         }
                     }
                 }
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(
-                onClick = onSave,
+                onClick = {
+                    focus.clearFocus()
+                    onSave()
+                },
                 enabled = !busy && preview is PreviewState.Ready,
                 modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("save-photo"),
             ) {
-                Icon(Icons.Outlined.FileDownload, null, Modifier.size(21.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (busy) "Working…" else "Save photo")
+                Icon(Icons.Outlined.FileDownload, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    if (busy) "Working…"
+                    else if (sequence)
+                        "Save ${if(options.layout==BoothLayout.Strip||options.layout==BoothLayout.FilmStrip)"strip"else"collage"}"
+                    else "Save photo",
+                )
             }
             OutlinedButton(
-                onClick = onShare,
+                onClick = {
+                    focus.clearFocus()
+                    onShare()
+                },
                 enabled = !busy && preview is PreviewState.Ready,
                 modifier = Modifier.heightIn(min = 50.dp).testTag("share-photo"),
             ) {
-                Icon(Icons.Outlined.Share, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Outlined.Share, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(5.dp))
                 Text("Share")
             }
+        }
+    }
+    if (zoom && bitmap != null) ZoomPhoto(bitmap) { zoom = false }
+}
+
+@Composable
+private fun PanelLabel(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 5.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = Muted,
+    )
+}
+
+@Composable
+private fun StrengthControl(
+    label: String,
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${(value*100).roundToInt()}%",
+                style = MaterialTheme.typography.labelLarge,
+                color = Cherry,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    value: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = value,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+fun <T : Enum<T>> ChoiceStrip(
+    values: List<T>,
+    selected: T,
+    label: (T) -> String,
+    enabled: Boolean,
+    tag: String,
+    onSelect: (T) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(values.size) { index ->
+            val value = values[index]
+            FilterChip(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                enabled = enabled,
+                label = { Text(label(value)) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("$tag-${value.name}"),
+            )
         }
     }
 }
 
 @Composable
-private fun Thumbnail(file: File, renderer: PhotoRenderer) {
-    val bitmap by
-        produceState<Bitmap?>(null, file) {
-            value =
-                withContext(Dispatchers.Default) {
-                    try {
-                        renderer.decode(file, 200)
-                    } catch (_: Exception) {
-                        null
-                    }
+private fun ZoomPhoto(bitmap: Bitmap, onClose: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Ink).clipToBounds().pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, 4f)
+                    offset =
+                        if (scale <= 1f) Offset.Zero
+                        else
+                            Offset(
+                                (offset.x + pan.x).coerceIn(
+                                    -size.width * (scale - 1) / 2,
+                                    size.width * (scale - 1) / 2,
+                                ),
+                                (offset.y + pan.y).coerceIn(
+                                    -size.height * (scale - 1) / 2,
+                                    size.height * (scale - 1) / 2,
+                                ),
+                            )
                 }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap.asImageBitmap(),
+                "Enlarged photo",
+                Modifier.fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y,
+                    ),
+                contentScale = ContentScale.Fit,
+            )
+            IconButton(
+                onClick = onClose,
+                modifier =
+                    Modifier.align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .background(Color.Black.copy(alpha = .35f), CircleShape),
+            ) {
+                Icon(Icons.Outlined.Close, "Close enlarged photo", tint = Color.White)
+            }
+            Text(
+                "Pinch to zoom",
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp),
+                color = Color.White.copy(alpha = .7f),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-    bitmap?.let {
-        Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }

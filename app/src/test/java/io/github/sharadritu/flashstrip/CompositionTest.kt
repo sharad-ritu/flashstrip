@@ -59,3 +59,102 @@ class CompositionTest {
         assertEquals(300f, crop.height, .001f)
     }
 }
+
+class ExpandedOptionsTest {
+    @Test
+    fun everyPhotoShapeKeepsItsImageRatioAndFitsTheExport() {
+        PhotoRatio.entries.forEach { ratio ->
+            PhotoFrame.entries.forEach { frame ->
+                val composition = photoComposition(1600, ratio, frame)
+                val image = composition.frames.single()
+                assertEquals(1600, maxOf(composition.width, composition.height))
+                assertEquals(
+                    if (frame == PhotoFrame.Instant) 1f else ratio.ratio,
+                    image.width / image.height,
+                    .001f,
+                )
+                assertTrue(image.left >= 0 && image.top >= 0)
+                assertTrue(
+                    image.right <= composition.width + 1 && image.bottom <= composition.height + 1,
+                )
+                if (frame == PhotoFrame.Instant)
+                    assertTrue(composition.height - image.bottom > image.top * 2)
+            }
+        }
+    }
+
+    @Test
+    fun allSequenceLayoutsHaveFourSeparateFramesAndCaptionSpace() {
+        BoothLayout.entries.forEach { layout ->
+            val composition = boothComposition(layout, 1600)
+            assertEquals(4, composition.frames.size)
+            composition.frames.forEach { image ->
+                assertTrue(image.left > 0 && image.top > 0)
+                assertTrue(image.right < composition.width && image.bottom < composition.height)
+            }
+            composition.frames.forEachIndexed { index, first ->
+                composition.frames.drop(index + 1).forEach { second ->
+                    assertTrue(
+                        first.right < second.left ||
+                            second.right < first.left ||
+                            first.bottom < second.top ||
+                            second.bottom < first.top,
+                    )
+                }
+            }
+            assertTrue(
+                "Caption space in $layout",
+                composition.frames.maxOf { it.bottom } < composition.height * .96f,
+            )
+        }
+    }
+
+    @Test
+    fun burstIsQuickWhileBoothAllowsTimeForEachPose() {
+        assertEquals(List(4) { CaptureStep(3) }, captureSteps(CaptureMode.Booth, 0))
+        val burst = captureSteps(CaptureMode.Burst, 5)
+        assertEquals(CaptureStep(5), burst.first())
+        assertEquals(List(3) { CaptureStep(0, 180) }, burst.drop(1))
+        assertEquals(listOf(CaptureStep(0)), captureSteps(CaptureMode.Double, 0))
+    }
+
+    @Test
+    fun zeroStrengthIsIdentityAndRecipesKeepAlphaIntact() {
+        val identity =
+            floatArrayOf(
+                1f,
+                0f,
+                0f,
+                0f,
+                0f,
+                0f,
+                1f,
+                0f,
+                0f,
+                0f,
+                0f,
+                0f,
+                1f,
+                0f,
+                0f,
+                0f,
+                0f,
+                0f,
+                1f,
+                0f,
+            )
+        Look.entries.forEach { look ->
+            assertArrayEquals(identity, look.color.matrix(0f), 0f)
+            assertTrue(look.matrix.all { it.isFinite() })
+            assertEquals(1f, look.matrix[18], 0f)
+        }
+    }
+
+    @Test
+    fun captionLimitKeepsWholeEmojiCharacters() {
+        val caption = "🌸".repeat(40)
+        val shortened = shortCaption(caption)
+        assertEquals(36, shortened.codePointCount(0, shortened.length))
+        assertEquals("🌸".repeat(36), shortened)
+    }
+}

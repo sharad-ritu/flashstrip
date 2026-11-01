@@ -16,3 +16,7 @@ The machine already had Android Studio, Android SDK platforms including API 36, 
 - Started the existing Pixel_8 emulator for testing. The emulator test script selects an explicit emulator serial and refuses physical phones. Temporary display-size and density overrides were removed after testing.
 
 The project does not need Flutter, Node, a backend, an API key, or an AI service. Existing Flutter and other system tools were left installed.
+
+## Version 0.2 update
+
+The redesign uses the existing Kotlin and Android tools. No additional system packages or global tools were installed. A `preview` Gradle build enables R8 code shrinking and resource shrinking while retaining the local debug signing key for development updates. Catalog sample images are drawn by Android Canvas in the app.

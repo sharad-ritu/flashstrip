@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 
 class FlashstripViewModel : ViewModel() {
+    var captureMode by mutableStateOf(CaptureMode.Photo)
     var screen: Screen by mutableStateOf(Screen.Camera)
         private set
 
@@ -31,7 +32,7 @@ class FlashstripViewModel : ViewModel() {
         val current = screen
         if (current is Screen.Review) {
             val photos = current.draft.photos
-            if (photos is BoothPhotos) screen = Screen.Retake(photos, current.draft.options, pose)
+            if (photos is PhotoSequence) screen = Screen.Retake(photos, current.draft.options, pose)
         }
     }
 

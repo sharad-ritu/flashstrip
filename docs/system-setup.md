@@ -13,6 +13,6 @@ The machine already had Android Studio, Android SDK platforms including API 36, 
 - Added ktfmt 0.65 as an on-demand formatter in the ignored `.tools` folder.
 - Installed FontTools 4.68.0 in a project-local Python environment under `.tools/fonttools-env`. It generated static Outfit weights 400 and 600 for readable Android text. No global Python packages were changed.
 - Added an ignored `local.properties` file pointing at the local Android SDK.
-- Started the existing Pixel_8 emulator for testing. The emulator test script selects an explicit emulator serial and refuses physical phones.
+- Started the existing Pixel_8 emulator for testing. The emulator test script selects an explicit emulator serial and refuses physical phones. Temporary display-size and density overrides were removed after testing.
 
 The project does not need Flutter, Node, a backend, an API key, or an AI service. Existing Flutter and other system tools were left installed.

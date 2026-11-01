@@ -21,4 +21,6 @@ Local check output and screenshots are in the ignored `artifacts` directory. And
 
 ## Physical-device follow-up
 
+A manual system photo-picker check hit an Android emulator System UI ANR. Import byte-copying and share-file permissions pass instrumentation, but photo-picker and share-sheet interaction still need physical-device verification. The app itself remained responsive during the system UI failure.
+
 Check hardware flash, selfie behavior, lower-end phone performance, and the looks under different lighting. The presets are first-pass color treatments and need comparison with the sister's reference photos. This APK is a development build, not a Play Store release.

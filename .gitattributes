@@ -1,0 +1,4 @@
+* text=auto
+*.bat text eol=crlf
+docs/original-spec.md -whitespace
+docs/Outfit-OFL.txt -whitespace

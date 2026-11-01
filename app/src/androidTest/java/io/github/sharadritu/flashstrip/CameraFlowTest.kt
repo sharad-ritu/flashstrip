@@ -1,0 +1,97 @@
+package io.github.sharadritu.flashstrip
+
+import android.Manifest
+import android.provider.MediaStore
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CameraFlowTest {
+    @get:Rule(order = 0) val permission = GrantPermissionRule.grant(Manifest.permission.CAMERA)
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun waitForEnabled(tag: String, timeout: Long = 45000) {
+        compose.waitUntil(timeout) {
+            runCatching {
+                    compose.onNodeWithTag(tag).assertIsEnabled()
+                    true
+                }
+                .getOrDefault(false)
+        }
+    }
+
+    private fun savedCount(): Int =
+        compose.activity.contentResolver
+            .query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID),
+                "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?",
+                arrayOf("Flashstrip_%"),
+                null,
+            )!!
+            .use { it.count }
+
+    private fun completeBooth() {
+        // Countdown coroutines use Compose's test clock; CameraX callbacks use real time.
+        Pose.entries.forEach { pose ->
+            compose.waitUntil(10000) {
+                compose
+                    .onAllNodesWithText("Photo ${pose.number} of 4")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(3000)
+        }
+        waitForEnabled("save-photo")
+    }
+
+    @Test
+    fun captureCompareSaveCancelBoothRetakeAndSaveCollage() {
+        val before = savedCount()
+        waitForEnabled("shutter")
+        compose.onNodeWithTag("look-WarmFilm").performClick()
+        compose.onNodeWithTag("shutter").performClick()
+        waitForEnabled("save-photo")
+        compose.onNodeWithText("Your photo").assertIsDisplayed()
+        compose.onNodeWithText("Original", substring = false).performClick()
+        compose.onNodeWithText("Original photo").assertExists()
+        compose.onNodeWithText("Show edit").performClick()
+        waitForEnabled("save-photo")
+        compose.onNodeWithTag("save-photo").performClick()
+        compose.waitUntil(30000) { savedCount() == before + 1 }
+        waitForEnabled("save-photo")
+        compose.onNodeWithContentDescription("Back to camera").performClick()
+        waitForEnabled("shutter")
+        compose.onNodeWithText("Photo booth").performClick()
+        compose.onNodeWithText("Photo booth").assertIsSelected()
+        waitForEnabled("shutter")
+        compose.onNodeWithTag("shutter").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("countdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("cancel-capture").performClick()
+        compose.mainClock.advanceTimeBy(3500)
+        waitForEnabled("shutter")
+        compose.onNodeWithText("Your photo booth").assertDoesNotExist()
+        compose.onNodeWithTag("shutter").performClick()
+        completeBooth()
+        compose.onNodeWithText("Your photo booth").assertIsDisplayed()
+        compose.onNodeWithTag("retake-2").performScrollTo().performClick()
+        waitForEnabled("shutter")
+        compose.onNodeWithTag("shutter").performClick()
+        waitForEnabled("save-photo")
+        compose.onNodeWithText("2 × 2").performScrollTo().performClick()
+        compose.onNodeWithTag("border-Pink").performScrollTo().performClick()
+        compose.onNodeWithTag("caption").performScrollTo().performTextInput("Saturday together")
+        compose.onNodeWithTag("caption").performImeAction()
+        waitForEnabled("save-photo")
+        compose.onNodeWithTag("save-photo").performClick()
+        compose.waitUntil(30000) { savedCount() == before + 2 }
+        waitForEnabled("save-photo")
+    }
+}

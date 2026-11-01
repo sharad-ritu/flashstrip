@@ -1,0 +1,18 @@
+# Development setup
+
+## Existing tools
+
+The machine already had Android Studio, Android SDK platforms including API 36, build tools, Java 17, adb, the Android emulator, and a Pixel_8 virtual device. GitHub CLI was already authenticated as `sharad-ritu`. No operating-system packages were installed for this version.
+
+## Project setup
+
+- Created and cloned the GitHub repository `sharad-ritu/flashstrip`.
+- Replaced the unpushed Flutter draft with a native Android Gradle project after the Kotlin decision.
+- Archived the Flutter source outside the repository.
+- Used the Gradle wrapper to download Gradle 8.13 and project dependencies into the usual user caches. Kotlin is a project dependency, not a separate global installation.
+- Added ktfmt 0.65 as an on-demand formatter in the ignored `.tools` folder.
+- Installed FontTools 4.68.0 in a project-local Python environment under `.tools/fonttools-env`. It generated static Outfit weights 400 and 600 for readable Android text. No global Python packages were changed.
+- Added an ignored `local.properties` file pointing at the local Android SDK.
+- Started the existing Pixel_8 emulator for testing. The emulator test script selects an explicit emulator serial and refuses physical phones.
+
+The project does not need Flutter, Node, a backend, an API key, or an AI service. Existing Flutter and other system tools were left installed.

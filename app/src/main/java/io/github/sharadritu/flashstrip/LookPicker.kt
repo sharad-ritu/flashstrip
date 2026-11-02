@@ -68,8 +68,7 @@ fun CameraStyleSheet(
         ) {
             items(Look.entries, key = { it.name }) { look ->
                 Column(
-                    Modifier.clip(RoundedCornerShape(12.dp))
-                        .clickable {
+                    Modifier.clickable {
                             onSelect(look)
                             onClose()
                         }

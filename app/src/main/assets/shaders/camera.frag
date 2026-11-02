@@ -25,7 +25,8 @@ void main() {
     }
     float longest = max(uSize.x, uSize.y);
     float edge = mix(longest, min(longest, uDetail.x), strength);
-    vec2 grid = max(vec2(1.0), uSize * edge / longest);
+    // Divide first: uSize * edge can overflow mediump on older phone GPUs.
+    vec2 grid = max(vec2(1.0), uSize * (edge / longest));
     vec2 uv = (floor(vUv * grid) + 0.5) / grid;
     float tracking = sin(vUv.y * 32.0) * 0.006 * strength * uDetail.w;
     float fringe = uDetail.z * strength;

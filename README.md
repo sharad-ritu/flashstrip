@@ -53,7 +53,7 @@ scripts/format-kotlin.sh --dry-run --set-exit-if-changed
 python3 scripts/check-preview-shaders.py
 ```
 
-The shader check uses the host software GL compiler to compile and link GLSL; it renders no frames and starts no app or emulator. It requires Linux EGL/GLES libraries. JVM tests execute locally; Android test sources are only compiled by these commands.
+The shader check uses the host software GL compiler to compile and link GLSL. It also evaluates the pixel-grid expression at half precision to detect overflow on older GPUs. The default check renders no frames and requires Linux EGL/GLES libraries. Use `--mediump-only` for the arithmetic check without those libraries; CI runs this check. Use `--render-fixtures` to pass synthetic colored textures through the production external-OES shader and check their output pixels. None of these checks starts an Android app or emulator. JVM tests execute locally; Android test sources are only compiled by these commands.
 
 For an explicitly requested emulator test run:
 

@@ -1,5 +1,19 @@
 # Verification
 
+## Version 0.4.1
+
+The user reported a nearly black styled preview and clipped letters in the camera picker after installing 0.4.0.
+
+The preview shader multiplied screen dimensions by the detail edge before dividing by the longest dimension. With half-precision arithmetic, `640 * 525` already exceeds the finite range. The resulting infinite grid produces invalid texture coordinates. Reordering the expression to divide first avoids that intermediate overflow. The regression check evaluates the expression read from the production shader. It failed before the fix with `(inf, inf)` and passes afterward for 60 resolution, detail, and strength combinations. CI runs this arithmetic check without graphics dependencies.
+
+`python3 scripts/check-preview-shaders.py --render-fixtures` also compiles and links the production shaders and passes a synthetic four-color EGLImage through their external-texture path. Original and active-style paths retain all four fixture colors at 640 × 480, 1080 × 1920, 1920 × 1080, and 2160 × 3840 uniform sizes. This is a host pixel test, not a physical-camera or phone-driver test.
+
+The camera picker's rounded clip wrapped the entire card, including its last line of text. That cut glyphs where they touched the lower rounded corners. The rounded clip now applies only to the thumbnail; captions retain their full rectangular bounds.
+
+Kotlin formatting, Android lint, all 12 JVM tests, Android-test-source compilation, and the optimized APK build pass on November 2, 2026. The APK signature verifies, its manifest declares version 0.4.1 and version code 6, and its shader assets match the checked source files.
+
+No app launch, installation, emulator, or Android instrumentation run was performed for this correction. Read-only captured phone logs contained no matching GPU or CameraX error. The user's phone still needs to confirm the corrected preview and text appearance.
+
 ## Version 0.4.0
 
 Checked locally on November 2, 2026.

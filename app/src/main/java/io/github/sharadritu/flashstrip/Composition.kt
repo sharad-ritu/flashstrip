@@ -17,7 +17,6 @@ data class Composition(
     val height: Int,
     val frames: List<PhotoRect>,
     val captionArea: PhotoRect? = null,
-    val stickerSlots: Map<StickerSpot, PhotoRect> = emptyMap(),
 )
 
 fun compositionFor(draft: Draft, edge: Int): Composition =
@@ -101,52 +100,12 @@ fun boothComposition(layout: BoothLayout, edge: Int): Composition {
             }
     }
     val bottom = frames.maxOf { it.bottom }
-    val cornerSize = minOf(left, top, height - bottom) * .78f
-    fun centered(x: Float, y: Float, size: Float) =
-        PhotoRect(x - size / 2, y - size / 2, size, size)
-    val corners =
-        mapOf(
-            StickerSpot.TopLeft to centered(left / 2, top / 2, cornerSize),
-            StickerSpot.TopRight to centered(width - left / 2, top / 2, cornerSize),
-            StickerSpot.BottomLeft to
-                centered(left / 2, height - (height - bottom) / 2, cornerSize),
-            StickerSpot.BottomRight to
-                centered(width - left / 2, height - (height - bottom) / 2, cornerSize),
-        )
-    val gaps =
-        if (strip)
-            frames.zipWithNext().map { (first, second) ->
-                if (vertical)
-                    centered(
-                        width / 2f,
-                        (first.bottom + second.top) / 2,
-                        (second.top - first.bottom) * .78f,
-                    )
-                else
-                    centered(
-                        (first.right + second.left) / 2,
-                        first.top + first.height / 2,
-                        (second.left - first.right) * .78f,
-                    )
-            }
-        else {
-            val (one, two, three) = frames
-            val size = minOf(two.left - one.right, three.top - one.bottom) * .78f
-            listOf(
-                centered((one.right + two.left) / 2, one.top + one.height / 2, size),
-                centered(width / 2f, (one.bottom + three.top) / 2, size),
-                centered((one.right + two.left) / 2, three.top + three.height / 2, size),
-            )
-        }
-    val slots =
-        corners + listOf(StickerSpot.GapOne, StickerSpot.GapTwo, StickerSpot.GapThree).zip(gaps)
     val captionBottom = height - if (layout.isFilm && !vertical) width * .04f else 0f
     return Composition(
         width,
         height,
         frames,
         PhotoRect(width * .13f, bottom, width * .74f, captionBottom - bottom),
-        slots,
     )
 }
 

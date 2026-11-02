@@ -12,6 +12,9 @@ import kotlin.math.*
 
 class PhotoRenderer(context: Context) {
     private val typeface = ResourcesCompat.getFont(context, R.font.outfit_semibold)
+    private val stickerArt = StickerArt(context.applicationContext)
+
+    internal fun stickerBitmap(design: StickerDesign): Bitmap = stickerArt.bitmap(design)
 
     fun render(draft: Draft, longEdge: Int = draft.options.size.longEdge): Bitmap {
         val options = draft.options
@@ -43,9 +46,15 @@ class PhotoRenderer(context: Context) {
             if (draft.photos is PhotoSequence) {
                 if (options.layout.isFilm)
                     drawSprockets(canvas, composition, options.layout, options.border.dark)
-                options.stickers.forEach { (spot, design) ->
-                    composition.stickerSlots[spot]?.let { StickerArt.draw(canvas, design, it) }
-                }
+            }
+            options.stickers.forEach { sticker ->
+                drawStickerBitmap(
+                    canvas,
+                    stickerBitmap(sticker.design),
+                    sticker,
+                    composition.width.toFloat(),
+                    composition.height.toFloat(),
+                )
             }
             return result
         } catch (error: Throwable) {

@@ -437,44 +437,34 @@ class PhotoRendererTest {
     }
 
     @Test
-    fun builtInStickersDrawOnlyOnThePaperForEveryOrientation() {
+    fun freeStickersCanCoverPhotosAndAreIncludedInBothPhotoAndBoothExports() {
         val source = photo(Color.CYAN)
         try {
-            val photos = PhotoSequence(source, source, source, source)
-            BoothLayout.entries.forEach { layout ->
-                val options =
-                    EditOptions(
-                        layout = layout,
-                        stickers =
-                            StickerSpot.entries.associateWith {
-                                StickerDesign.entries[it.ordinal % StickerDesign.entries.size]
-                            },
-                    )
-                val plain = renderer.render(Draft(photos, options.copy(stickers = emptyMap())), 500)
-                val decorated = renderer.render(Draft(photos, options), 500)
-                try {
-                    assertFalse("Stickers should be visible in $layout", plain.sameAs(decorated))
-                    boothComposition(layout, 500).frames.forEach { frame ->
-                        for (y in frame.top.toInt() + 1 until frame.bottom.toInt() - 1) for (x in
-                            frame.left.toInt() + 1 until frame.right.toInt() - 1) assertEquals(
-                            "A sticker covered a photo in $layout",
-                            plain.getPixel(x, y),
-                            decorated.getPixel(x, y),
+            val sessions =
+                listOf<PhotoSession>(
+                    SinglePhoto(source),
+                    PhotoSequence(source, source, source, source),
+                )
+            sessions.forEach { photos ->
+                BoothLayout.entries.forEach { layout ->
+                    val placement =
+                        PlacedSticker(
+                            StickerDesign.StrawberryBunny,
+                            StickerTransform(x = .5f, y = .45f, size = .75f, rotation = 24f),
                         )
+                    val options = EditOptions(layout = layout, stickers = listOf(placement))
+                    val plain =
+                        renderer.render(Draft(photos, options.copy(stickers = emptyList())), 500)
+                    val decorated = renderer.render(Draft(photos, options), 500)
+                    try {
+                        assertFalse("Missing free sticker in $layout", plain.sameAs(decorated))
+                        assertEquals(plain.width, decorated.width)
+                        assertEquals(plain.height, decorated.height)
+                        assertEquals(plain.getPixel(0, 0), decorated.getPixel(0, 0))
+                    } finally {
+                        plain.recycle()
+                        decorated.recycle()
                     }
-                } finally {
-                    plain.recycle()
-                    decorated.recycle()
-                }
-            }
-            StickerDesign.entries.forEach { design ->
-                val icon = StickerArt.icon(design)
-                try {
-                    val pixels = IntArray(icon.width * icon.height)
-                    icon.getPixels(pixels, 0, icon.width, 0, 0, icon.width, icon.height)
-                    assertTrue("Empty sticker: $design", pixels.any { Color.alpha(it) > 0 })
-                } finally {
-                    icon.recycle()
                 }
             }
         } finally {

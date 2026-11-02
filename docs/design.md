@@ -1,6 +1,6 @@
 # Flashstrip visual direction
 
-Version 0.4.2 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
+Version 0.5 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
 
 ## Palette and type
 
@@ -26,4 +26,8 @@ Date stamps, Burst, Double Exposure, and automatic watermark text have been remo
 
 Photo strip, film strip, and postcard each offer vertical and horizontal versions. Grid has one square version. There is one orientation selector within Frame, shown only for layouts that support it. Photographs stay upright rather than rotating with the paper.
 
-Stickers are a separate booth-only editing tab. The built-in collection has 16 vector designs. Choose one of four corners or three inter-photo gaps, then select a design. Artwork occupies safe paper regions, preserving the photos and caption area. Empty positions and empty captions print no automatic decorations or branding.
+Stickers are available on both photos and booth prints. The studio contains 96 original pastel illustrations in eight collections, with white die-cut edges, detailed shading, and expressive characters. Artwork is the focus of the gallery; category chips and three-column browsing keep it manageable on the phone. Captions beneath thumbnails have rectangular bounds so their letters do not get clipped by rounded artwork frames.
+
+Adding a sticker selects it at the image center. The user can drag it anywhere over photos, paper, or captions. Pinch gestures and a visible corner handle resize and rotate it; a size slider is also available. A cherry dashed outline identifies the selection. Duplicate, bring-to-front, delete, and clear controls operate on independent sticker instances. The outline and handle never appear in exports. The old corner/gap slots are removed.
+
+Positions are fractions of the finished image, and size is a fraction of its shorter edge. The preview and exporter share geometry and aspect handling. Gesture changes redraw sticker overlays over the cached photograph instead of re-running the photo treatment. Stickers belong to a draft and survive retakes, but do not automatically carry into a new capture. Empty captions print no automatic text or branding.

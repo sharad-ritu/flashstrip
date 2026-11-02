@@ -71,35 +71,6 @@ enum class BoothLayout(val family: BoothFamily, val orientation: BoothOrientatio
         value.layouts.firstOrNull { it.orientation == orientation } ?: value.layouts.first()
 }
 
-enum class StickerSpot(val label: String) {
-    TopLeft("Top left"),
-    TopRight("Top right"),
-    BottomLeft("Bottom left"),
-    BottomRight("Bottom right"),
-    GapOne("Gap 1"),
-    GapTwo("Gap 2"),
-    GapThree("Gap 3"),
-}
-
-enum class StickerDesign(val label: String) {
-    Heart("Heart"),
-    Star("Star"),
-    Sparkles("Sparkles"),
-    Flower("Flower"),
-    Cherry("Cherries"),
-    Bow("Bow"),
-    Smile("Smile"),
-    Rainbow("Rainbow"),
-    Cloud("Cloud"),
-    Sun("Sun"),
-    Moon("Moon"),
-    Butterfly("Butterfly"),
-    Lightning("Lightning"),
-    Planet("Planet"),
-    Clover("Clover"),
-    Camera("Camera"),
-}
-
 enum class FrameTone(val label: String, val argb: Int, val dark: Boolean = false) {
     Pearl("Pearl", 0xFFFFFBF6.toInt()),
     Pink("Pink", 0xFFF3CFDE.toInt()),
@@ -159,7 +130,7 @@ data class EditOptions(
     val border: FrameTone = FrameTone.Pearl,
     val ratio: PhotoRatio = PhotoRatio.Full,
     val frame: PhotoFrame = PhotoFrame.None,
-    val stickers: Map<StickerSpot, StickerDesign> = emptyMap(),
+    val stickers: List<PlacedSticker> = emptyList(),
     val size: ExportSize = ExportSize.Standard,
     val caption: String = "",
 )

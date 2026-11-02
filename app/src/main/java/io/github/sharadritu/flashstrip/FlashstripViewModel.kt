@@ -37,6 +37,20 @@ class FlashstripViewModel : ViewModel() {
         }
     }
 
+    fun transformSticker(id: StickerId, transform: StickerTransform) {
+        val current = screen
+        if (current is Screen.Review && current.draft.options.stickers.any { it.id == id }) {
+            update(
+                current.draft.options.copy(
+                    stickers =
+                        current.draft.options.stickers.map {
+                            if (it.id == id) it.copy(transform = transform) else it
+                        },
+                ),
+            )
+        }
+    }
+
     fun accept(photos: PhotoSession, options: EditOptions) {
         when (val current = screen) {
             Screen.Camera -> open(photos, options)

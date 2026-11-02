@@ -32,3 +32,9 @@ No system packages or app dependencies were added. GPU preview uses Android's EG
 ## Version 0.4.2 update
 
 No packages or dependencies were added. The custom GPU preview, shader assets, and host shader tooling were removed. CameraX now streams directly to PreviewView with a view color filter. A Python standard-library check enforces that app code does not add custom surface processors, GL contexts, or image analyzers. No app launch or installation was performed for this correction.
+
+## Version 0.5 update
+
+No system packages or application dependencies were added. The built-in image-generation tool produced eight original illustrated sticker atlases and refined their layout for extraction. Final transparent PNGs are copied into `app/src/main/assets/stickers`; their prompts are in `docs/sticker-artwork-prompts.json`. The app uses bundled artwork without calling an image-generation service.
+
+Host verification uses the existing Java 17 image decoder and Python standard library. It calls the compiled Kotlin cutout algorithm and can save a contact sheet under ignored `artifacts/`. The Android app and emulator were not launched, and no APK was installed for this update.

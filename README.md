@@ -23,7 +23,9 @@ These are creative camera simulations, not calibrated reproductions of specific 
 
 In review, change the camera and use the single strength slider. Grain, vignette, and lens effects belong to the selected camera and have no separate switches. Choose a print or instant frame, or turn a booth into a strip, grid, film strip, or postcard. Photo strips, film strips, and postcards support vertical and horizontal versions. Grid stays square. Photos remain upright when the layout changes. Retake an individual booth photo without replacing the other three.
 
-The booth-only **Stickers** tab contains 16 built-in designs. Select a corner or one of the three gaps, then choose a sticker. One sticker fits each position; **None** removes it and **Clear all** empties the print. Positions are on the paper rather than the photos. No custom sticker import is supported. Tap the photo to enlarge it.
+The **Stickers** tab works on both photos and booth prints. Browse 96 illustrated stickers across Cuties, Sweets, Sips, Fruit, Love, Blooms, Getaways, and Cozy. Choose a design, then drag it anywhere over the photos or paper. Pinch to resize and rotate, or drag its corner handle. A size slider gives another way to resize. Tap a sticker to select it; the controls can duplicate it, bring it to the front, or delete it. **Clear all** removes every sticker. There are no fixed positions, and the same design can be added more than once. No custom sticker import is supported. The full collection is listed in [the sticker catalog](docs/sticker-catalog.md).
+
+Sticker movement redraws overlays over a cached photo, without reprocessing the camera style or writing camera preferences. Placement uses the finished image's coordinates, including its paper. Preview, enlarged view, and PNG export use the same placement geometry. New camera captures start without stickers; reopening a draft or retaking a booth photo retains its stickers. Outside the Stickers tab, tap the photo to enlarge it.
 
 **Reset** on the camera restores Original, the tall Full photo shape, normal strength, standard export, and no frame. It restores Photo timer to Off and Booth timer to 3 seconds, turns off flash and grid, returns zoom to 1×, and selects Photo. It retains the front/back lens you are using. **Reset edits** in review clears the treatment, frames, stickers, and caption while keeping the source photo or booth shots.
 
@@ -51,9 +53,12 @@ Use `./gradlew assembleDebug` for a debuggable APK at `app/build/outputs/apk/deb
 scripts/format-kotlin.sh --dry-run --set-exit-if-changed
 python3 scripts/check-native-preview.py
 ./gradlew lintDebug testDebugUnitTest compileDebugAndroidTestKotlin assemblePreview
+python3 scripts/check-sticker-assets.py
 ```
 
 The native-preview check rejects custom surface processors, GL contexts, and image-analysis callbacks in app code. CI runs the same check to keep frame delivery inside CameraX. This is an architecture check, not a device preview test. None of these commands starts an Android app or emulator. JVM tests execute locally; Android test sources are only compiled by these commands.
+
+The sticker asset check uses Java 17's host image decoder and the compiled production cutout algorithm to verify all 96 illustrations. Use `python3 scripts/check-sticker-assets.py --preview artifacts/sticker-library-0.5.png` to produce a contact sheet without running Android. PNG atlases are decoded by collection on a background thread and their extracted cutouts use a bounded cache. Artwork is bundled, so the app needs no network or AI service to use stickers. The built-in image-generation tool created the artwork during development; prompts are recorded in [sticker-artwork-prompts.json](docs/sticker-artwork-prompts.json).
 
 For an explicitly requested emulator test run:
 
@@ -68,8 +73,9 @@ The formatter downloads ktfmt 0.65 into the ignored `.tools` directory. Run it w
 - `CameraScreen.kt` owns the camera layout, native CameraX preview, view color filter, controls, and capture flow.
 - `CameraEffects.kt` implements detail, compression, tone response, lens effects, and texture. `Looks.kt` defines the eight camera signatures.
 - `LookPicker.kt` shows the camera sheet. `SampleScene.kt` draws its fallback illustration.
-- `ReviewScreen.kt` owns editing. `FlashstripViewModel.kt` retains the current draft and retakes across activity recreation.
-- `Composition.kt` computes crops, captions, and safe sticker positions for all seven layout/orientation combinations. `StickerArt.kt` draws the bundled artwork. `PhotoRenderer.kt` composes previews and final images. `PhotoStorage.kt` saves through MediaStore and shares through FileProvider.
+- `ReviewScreen.kt` owns editing. `FlashstripViewModel.kt` retains the draft, sticker transforms, and retakes across activity recreation.
+- `Stickers.kt` defines the catalog, stable sticker identities, and normalized placement geometry. `StickerPicker.kt` presents the collections; `StickerPreview.kt` draws overlays and handles gestures. `StickerArt.kt` loads and caches artwork, using the pure cutout algorithm in `StickerPixels.kt`.
+- `Composition.kt` computes crops and captions for all seven layout/orientation combinations. `PhotoRenderer.kt` composes previews and final images with the same sticker geometry. `PhotoStorage.kt` saves through MediaStore and shares through FileProvider.
 
 See [visual direction](docs/design.md), [verification](docs/verification.md), [system setup](docs/system-setup.md), and the [archived first-version decisions](docs/first-version.md). The [original concept](docs/original-spec.md) preserves the starting specification.
 

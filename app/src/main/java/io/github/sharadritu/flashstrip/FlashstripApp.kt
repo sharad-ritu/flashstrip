@@ -65,8 +65,13 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
         model.back()
     }
     fun rememberOptions(value: EditOptions) {
-        if (value.copy(caption = "") != options) {
-            options = value.copy(caption = "")
+        val cameraChanged =
+            value.look != options.look ||
+                value.strength != options.strength ||
+                value.ratio != options.ratio
+        // Decorations belong to this draft, not to the next camera capture.
+        options = value.copy(caption = "", stickers = emptyList())
+        if (cameraChanged) {
             preferences
                 .edit()
                 .putString("look", value.look.name)
@@ -156,6 +161,7 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     draft = screen.draft,
                     renderer = renderer,
                     busy = busy,
+                    onStickerTransform = model::transformSticker,
                     onOptions = {
                         model.update(it)
                         rememberOptions(it)

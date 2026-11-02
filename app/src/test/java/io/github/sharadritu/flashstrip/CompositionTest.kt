@@ -164,28 +164,15 @@ class ExpandedOptionsTest {
     }
 
     @Test
-    fun allOrientationsKeepPhotosUprightAndDecorationSlotsOnPaper() {
+    fun allOrientationsKeepPhotosUpright() {
         BoothLayout.entries.forEach { layout ->
             val composition = boothComposition(layout, 1600)
             assertEquals(1600, maxOf(composition.width, composition.height))
-            assertEquals(7, composition.stickerSlots.size)
             assertTrue(requireNotNull(composition.captionArea).height > 0)
-            composition.stickerSlots.values.forEach { slot ->
-                assertTrue(
-                    slot.left >= 0 &&
-                        slot.top >= 0 &&
-                        slot.right <= composition.width &&
-                        slot.bottom <= composition.height,
-                )
-                composition.frames.forEach { frame ->
-                    assertTrue(
-                        "$layout sticker overlaps a photo",
-                        slot.right <= frame.left ||
-                            frame.right <= slot.left ||
-                            slot.bottom <= frame.top ||
-                            frame.bottom <= slot.top,
-                    )
-                }
+            when (layout.orientation) {
+                BoothOrientation.Vertical -> assertTrue(composition.height > composition.width)
+                BoothOrientation.Horizontal -> assertTrue(composition.width > composition.height)
+                null -> assertEquals(composition.width, composition.height)
             }
         }
         assertEquals(listOf(BoothLayout.Grid), BoothFamily.Grid.layouts)

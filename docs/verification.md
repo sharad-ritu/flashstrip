@@ -1,5 +1,19 @@
 # Verification
 
+## Version 0.5.0
+
+The user requested a larger illustrated sticker library inspired by pastel stationery references, and free placement and resizing instead of fixed corner/gap slots.
+
+The replacement includes 96 original illustrations in eight bundled transparent PNG atlases. The built-in image-generation tool created the artwork and refined the atlas spacing. The production extractor isolates the principal die-cut silhouette and removes detached background flecks. All 96 assets pass a host check for nonempty, bounded artwork with transparency. A contact sheet rendered with those extracted pixels was inspected at `artifacts/sticker-library-0.5.png`. Generation prompts are recorded in `sticker-artwork-prompts.json`.
+
+Stickers are independent instances with stable identifiers and normalized position, size, and rotation. They work on single photos and booth prints, can overlap photos or paper, and can be duplicated, reordered, resized, rotated, or deleted. The base photo rendering key excludes stickers, so gestures redraw overlays without reprocessing the photo. Gesture updates use the current draft by identifier; stale events cannot restore a deleted sticker or modify a replacement draft. Camera preference writes exclude sticker movements, and new captures start without the previous draft's stickers.
+
+The JVM suite covers catalog completeness, silhouette cleanup and transparent holes, normalized preview/export scaling, pinch anchoring, rotated hit testing, transform limits, letterbox mapping, independent instances, and stale gesture events. Existing layout, camera-color, timing, crop, and caption checks remain. Android test sources now cover selecting from the illustrated gallery and free stickers appearing on photo and booth exports; they are compiled only.
+
+On November 2, 2026, Kotlin formatting, Android lint, all 22 JVM tests, Android-test-source compilation, the native-preview architecture guard, and the optimized APK build passed. The host asset check passed for all 96 cutouts. The APK signature verifies, its manifest declares version 0.5.0 and version code 8, and all eight packaged atlases match the checked source PNGs. The removed custom preview shaders and thread remain absent.
+
+No Android app, emulator, installation, or instrumentation tests were run. Actual touch dispatch, control layout, physical-device responsiveness, and Android-rendered export pixels remain unverified. The host asset check verifies extracted artwork, not the Android UI or camera.
+
 ## Version 0.4.2
 
 The user reported a frozen first frame and recurring black previews after installing 0.4.1, and requested a different approach.

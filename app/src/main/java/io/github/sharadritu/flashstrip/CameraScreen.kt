@@ -4,13 +4,15 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.net.Uri
 import android.provider.Settings
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.view.CameraController
@@ -63,6 +65,8 @@ fun CameraScreen(
     busy: Boolean,
     mode: CaptureMode,
     onMode: (CaptureMode) -> Unit,
+    timers: CaptureTimers,
+    onTimers: (CaptureTimers) -> Unit,
     onOptions: (EditOptions) -> Unit,
     onCaptured: (PhotoSession) -> Unit,
     onMessage: (String) -> Unit,
@@ -78,9 +82,7 @@ fun CameraScreen(
     val haptics = LocalHapticFeedback.current
     val controller = remember {
         LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
-            imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
-            imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
         }
     }
     val previewView = remember {
@@ -106,15 +108,13 @@ fun CameraScreen(
     var flash by rememberSaveable { mutableStateOf(false) }
     var grid by rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    var timer by rememberSaveable { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var tools by remember { mutableStateOf(false) }
     var styles by remember { mutableStateOf(false) }
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
     var shot by remember { mutableIntStateOf(0) }
-    var liveFrame by remember { mutableStateOf<LiveFrame?>(null) }
-    var liveError by remember { mutableStateOf(false) }
+    var gpuFailed by remember { mutableStateOf(false) }
     val capturing = captureJob != null
     val blocked = capturing || busy
     val sequence = mode == CaptureMode.Booth && onCancelRetake == null
@@ -123,23 +123,24 @@ fun CameraScreen(
             ?: if (sequence)
                 boothComposition(options.layout, 1000).frames.first().let { it.width / it.height }
             else singleFrameRatio(options)
-    val request = PreviewRequest(options, aspect, front)
     val pipeline =
         remember(controller) {
-            LiveCameraPreview(
-                controller,
-                renderer,
-                executor,
-                request,
-                {
-                    liveFrame = it
-                    liveError = false
-                },
-                { liveError = true },
-            )
+            GpuCameraPreview(context.applicationContext, executor) {
+                gpuFailed = true
+                controller.setEffects(emptySet())
+                onMessage(
+                    "Live effect unavailable. Using a color preview; saved photos keep the full style.",
+                )
+            }
         }
-    SideEffect { pipeline.update(request) }
-    DisposableEffect(pipeline) { onDispose { pipeline.close() } }
+    DisposableEffect(pipeline) {
+        controller.setEffects(setOf(pipeline.effect))
+        onDispose {
+            controller.unbind()
+            pipeline.close()
+        }
+    }
+    SideEffect { pipeline.update(options.look, options.strength) }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
     BackHandler(enabled = capturing) { captureJob?.cancel() }
     DisposableEffect(previewView, owner) {
@@ -163,8 +164,6 @@ fun CameraScreen(
         var active = true
         ready = false
         cameraError = null
-        liveFrame = null
-        liveError = false
         flash = false
         zoom = 1f
         if (granted)
@@ -215,7 +214,7 @@ fun CameraScreen(
     fun reset() {
         onOptions(EditOptions())
         onMode(CaptureMode.Photo)
-        timer = 0
+        onTimers(CaptureTimers())
         flash = false
         grid = false
         tools = false
@@ -226,7 +225,10 @@ fun CameraScreen(
             val files = mutableListOf<File>()
             var delivered = false
             try {
-                captureSteps(if (onCancelRetake != null) CaptureMode.Photo else mode, timer)
+                captureSteps(
+                        if (onCancelRetake != null) CaptureMode.Photo else mode,
+                        if (sequence) timers.booth else timers.photo,
+                    )
                     .forEachIndexed { index, seconds ->
                         shot = index + 1
                         for (second in seconds downTo 1) {
@@ -260,65 +262,46 @@ fun CameraScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (granted && cameraError == null) {
-                val styled =
-                    (options.look != Look.Original && options.strength > 0f) ||
-                        options.leak != LightLeak.None
                 AndroidView(
                     factory = { previewView },
+                    update = { view ->
+                        if (gpuFailed)
+                            view.setLayerType(
+                                View.LAYER_TYPE_HARDWARE,
+                                Paint().apply {
+                                    colorFilter =
+                                        ColorMatrixColorFilter(
+                                            options.look.color.matrix(options.strength),
+                                        )
+                                },
+                            )
+                        else view.setLayerType(View.LAYER_TYPE_NONE, null)
+                    },
                     modifier =
-                        Modifier.fillMaxSize()
-                            .then(
-                                if (!styled)
-                                    Modifier.testTag("live-style-preview").semantics {
-                                        contentDescription = "Live Original preview"
-                                    }
-                                else Modifier,
-                            ),
+                        Modifier.fillMaxSize().testTag("live-style-preview").semantics {
+                            contentDescription = "Live ${options.look.label} preview"
+                        },
                 )
-                if (styled) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
-                else
-                    Canvas(Modifier.fillMaxSize()) {
-                        val w = minOf(size.width, size.height * aspect)
-                        val h = w / aspect
-                        val x = (size.width - w) / 2
-                        val y = (size.height - h) / 2
-                        val shade = Color.Black.copy(alpha = .55f)
-                        drawRect(
-                            shade,
-                            Offset.Zero,
-                            androidx.compose.ui.geometry.Size(size.width, y),
-                        )
-                        drawRect(
-                            shade,
-                            Offset(0f, y + h),
-                            androidx.compose.ui.geometry.Size(size.width, y),
-                        )
-                        drawRect(shade, Offset(0f, y), androidx.compose.ui.geometry.Size(x, h))
-                        drawRect(shade, Offset(x + w, y), androidx.compose.ui.geometry.Size(x, h))
-                    }
-                val frame = liveFrame
-                if (styled && frame != null && frame.request.front == front)
-                    Image(
-                        frame.bitmap.asImageBitmap(),
-                        "Live ${frame.request.options.look.label} preview",
-                        Modifier.fillMaxSize().testTag("live-style-preview"),
-                        contentScale = ContentScale.Fit,
+                Canvas(Modifier.fillMaxSize()) {
+                    val w = minOf(size.width, size.height * aspect)
+                    val h = w / aspect
+                    val x = (size.width - w) / 2
+                    val y = (size.height - h) / 2
+                    val shade = Color.Black.copy(alpha = .55f)
+                    drawRect(shade, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, y))
+                    drawRect(
+                        shade,
+                        Offset(0f, y + h),
+                        androidx.compose.ui.geometry.Size(size.width, y),
                     )
-                if (!ready || (styled && frame == null && !liveError))
+                    drawRect(shade, Offset(0f, y), androidx.compose.ui.geometry.Size(x, h))
+                    drawRect(shade, Offset(x + w, y), androidx.compose.ui.geometry.Size(x, h))
+                }
+                if (!ready)
                     CircularProgressIndicator(
                         Modifier.size(24.dp),
                         color = Color.White,
                         strokeWidth = 2.dp,
-                    )
-                if (styled && liveError)
-                    Text(
-                        "Live style preview unavailable. Your saved photo still uses this camera.",
-                        Modifier.align(Alignment.Center)
-                            .padding(32.dp)
-                            .background(Ink)
-                            .padding(12.dp),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
                     )
                 if (grid)
                     Canvas(Modifier.aspectRatio(aspect)) {
@@ -543,20 +526,19 @@ fun CameraScreen(
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    if (sequence) "Booth counts down three seconds for each photo." else "Timer",
+                    if (sequence) "Time before each booth photo" else "Timer",
                     Modifier.padding(20.dp),
                     color = Muted,
                 )
-                if (!sequence)
-                    ChoiceStrip(
-                        listOf(TimerChoice.Off, TimerChoice.Three, TimerChoice.Ten),
-                        TimerChoice.entries.first { it.seconds == timer },
-                        { it.label },
-                        true,
-                        "timer",
-                    ) {
-                        timer = it.seconds
-                    }
+                ChoiceStrip(
+                    ShotTimer.entries,
+                    if (sequence) timers.booth else timers.photo,
+                    { it.label },
+                    true,
+                    "timer",
+                ) {
+                    onTimers(if (sequence) timers.copy(booth = it) else timers.copy(photo = it))
+                }
                 if (!sequence && onCancelRetake == null) {
                     Text("Photo shape", Modifier.padding(20.dp), color = Muted)
                     ChoiceStrip(PhotoRatio.entries, options.ratio, { it.label }, true, "ratio") {
@@ -578,12 +560,6 @@ fun CameraScreen(
                 )
             }
         }
-}
-
-private enum class TimerChoice(val label: String, val seconds: Int) {
-    Off("Off", 0),
-    Three("3 seconds", 3),
-    Ten("10 seconds", 10),
 }
 
 @Composable

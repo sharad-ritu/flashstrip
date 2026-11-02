@@ -4,7 +4,7 @@ import android.graphics.*
 import java.io.ByteArrayOutputStream
 import kotlin.math.*
 
-/** The same camera simulation processes live frames, samples, review, and saved photos. */
+/** Full-quality still-image simulation for camera samples, review, and saved photos. */
 internal object CameraEffects {
     // Immutable radial curves avoid expensive powers for every pixel on each live frame.
     private val blurFalloff = FloatArray(1025) { (it / 1024f).pow(1.6f) }
@@ -94,17 +94,10 @@ internal object CameraEffects {
                     r += bloom
                     g += bloom * .80f
                     blue += bloom * .55f
-                    val shade =
-                        (1 -
-                            if (options.vignetteEnabled)
-                                look.vignette * strength * vignetteFalloff[radius]
-                            else 0f) * scan
+                    val shade = (1 - look.vignette * strength * vignetteFalloff[radius]) * scan
                     var hash = index * 1103515245 + seed * 12345 + 0x4F1BBCDC
                     hash = hash xor (hash ushr 16)
-                    val noise =
-                        if (options.grainEnabled)
-                            (((hash ushr 8) and 255) / 255f - .5f) * look.grain * strength * 60
-                        else 0f
+                    val noise = (((hash ushr 8) and 255) / 255f - .5f) * look.grain * strength * 60
                     fun channel(value: Float): Int {
                         val curved = lut[value.roundToInt().coerceIn(0, 255)]
                         val quantized = (curved / step).roundToInt() * step

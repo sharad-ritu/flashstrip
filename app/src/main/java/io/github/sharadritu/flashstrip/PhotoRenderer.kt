@@ -29,36 +29,24 @@ class PhotoRenderer(context: Context) {
                     bitmap.recycle()
                 }
             }
-            val hasCaption = draft.photos is PhotoSequence || options.frame == PhotoFrame.Instant
-            if (hasCaption && options.caption.isNotBlank()) {
-                val bottom = composition.frames.maxOf { it.bottom }
-                val area =
-                    RectF(
-                        composition.width * .045f,
-                        bottom,
-                        composition.width * .955f,
-                        composition.height.toFloat(),
+            composition.captionArea?.let { area ->
+                if (options.caption.isNotBlank())
+                    drawText(
+                        canvas,
+                        options.caption.trim(),
+                        RectF(area.left, area.top, area.right, area.bottom),
+                        min(composition.width * .04f, area.height * .35f),
+                        if (options.border.dark) 0xFFFFF9F5.toInt() else 0xFF392832.toInt(),
+                        true,
                     )
-                val text = options.caption.trim()
-                val fontSize =
-                    composition.width *
-                        when {
-                            draft.photos !is PhotoSequence -> .045f
-                            options.layout == BoothLayout.Strip -> .04f
-                            options.layout == BoothLayout.FilmStrip -> .022f
-                            else -> .028f
-                        }
-                drawText(
-                    canvas,
-                    text,
-                    area,
-                    fontSize,
-                    if (options.border.dark) 0xFFFFF9F5.toInt() else 0xFF392832.toInt(),
-                    true,
-                )
             }
-            if (draft.photos is PhotoSequence && options.layout == BoothLayout.FilmStrip)
-                drawSprockets(canvas, composition, options.border.dark)
+            if (draft.photos is PhotoSequence) {
+                if (options.layout.isFilm)
+                    drawSprockets(canvas, composition, options.layout, options.border.dark)
+                options.stickers.forEach { (spot, design) ->
+                    composition.stickerSlots[spot]?.let { StickerArt.draw(canvas, design, it) }
+                }
+            }
             return result
         } catch (error: Throwable) {
             result.recycle()
@@ -241,66 +229,38 @@ class PhotoRenderer(context: Context) {
                     isFilterBitmap = options.look != Look.OldPhone || options.strength == 0f
                 },
             )
-            drawLeak(canvas, target, options.leak)
             canvas.restore()
         } finally {
             rendered.recycle()
         }
     }
 
-    private fun drawLeak(canvas: Canvas, target: RectF, leak: LightLeak) {
-        if (leak == LightLeak.None) return
-        val colors =
-            when (leak) {
-                LightLeak.None -> return
-                LightLeak.Amber -> intArrayOf(0xA8FFAD44.toInt(), 0x42FF5446, Color.TRANSPARENT)
-                LightLeak.Rose -> intArrayOf(0xA8F267A0.toInt(), 0x42FF9D7D, Color.TRANSPARENT)
-                LightLeak.Prism -> intArrayOf(0x8AFFA84A.toInt(), 0x65E876C9, 0x405A9AEA)
-            }
-        canvas.drawRect(
-            target,
-            Paint().apply {
-                shader =
-                    LinearGradient(
-                        target.left,
-                        target.bottom,
-                        target.right,
-                        target.top,
-                        colors,
-                        null,
-                        Shader.TileMode.CLAMP,
-                    )
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-            },
-        )
-    }
-
-    private fun drawSprockets(canvas: Canvas, composition: Composition, dark: Boolean) {
+    private fun drawSprockets(
+        canvas: Canvas,
+        composition: Composition,
+        layout: BoothLayout,
+        dark: Boolean,
+    ) {
         val paint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (dark) 0xFFFFF9F5.toInt() else 0xFF392832.toInt()
             }
-        val unit = composition.width / 22f
+        val vertical = layout.orientation == BoothOrientation.Vertical
+        val edge = if (vertical) composition.height else composition.width
+        val rail = if (vertical) composition.width.toFloat() else composition.height.toFloat()
+        val unit = edge / 22f
         repeat(20) { index ->
-            val x = unit * (index + 1)
-            canvas.drawRoundRect(
-                x,
-                composition.width * .012f,
-                x + unit * .42f,
-                composition.width * .031f,
-                unit * .06f,
-                unit * .06f,
-                paint,
-            )
-            canvas.drawRoundRect(
-                x,
-                composition.height - composition.width * .031f,
-                x + unit * .42f,
-                composition.height - composition.width * .012f,
-                unit * .06f,
-                unit * .06f,
-                paint,
-            )
+            val start = unit * (index + 1)
+            val low = if (vertical) composition.width * .022f else composition.width * .012f
+            val high = if (vertical) composition.width * .065f else composition.width * .031f
+            val first =
+                if (vertical) RectF(low, start, high, start + unit * .42f)
+                else RectF(start, low, start + unit * .42f, high)
+            val second =
+                if (vertical) RectF(rail - high, start, rail - low, start + unit * .42f)
+                else RectF(start, rail - high, start + unit * .42f, rail - low)
+            canvas.drawRoundRect(first, unit * .06f, unit * .06f, paint)
+            canvas.drawRoundRect(second, unit * .06f, unit * .06f, paint)
         }
     }
 

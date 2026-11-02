@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 
 class FlashstripViewModel : ViewModel() {
     var captureMode by mutableStateOf(CaptureMode.Photo)
+    var timers by mutableStateOf(CaptureTimers())
     var screen: Screen by mutableStateOf(Screen.Camera)
         private set
 

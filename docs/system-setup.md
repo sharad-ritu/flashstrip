@@ -24,3 +24,7 @@ The redesign uses the existing Kotlin and Android tools. No additional system pa
 ## Version 0.3 update
 
 No system packages or application dependencies were added. CameraX's existing image analysis API feeds a bounded live preview through the same native Bitmap processor used for export. Version 0.3 is built and tested on an emulator; it is not installed on the user's phone without a new request.
+
+## Version 0.4 update
+
+No system packages or app dependencies were added. GPU preview uses Android's EGL/GLES APIs and the existing CameraX SurfaceProcessor API. A host shader compile/link check uses the machine's existing EGL/GLES libraries without rendering frames or starting Android. The update is build-only: no device/emulator launch, installation, or instrumentation run is authorized by this task.

@@ -1,5 +1,19 @@
 # Verification
 
+## Version 0.4.0
+
+Checked locally on November 2, 2026.
+
+- Kotlin formatting and `git diff --check` pass.
+- Android lint, main and Android-test-source compilation, and the optimized preview APK build pass.
+- All 12 JVM tests pass. Coverage includes every timer choice before all four booth shots, seven layout/orientation combinations, bounded sticker slots outside photo rectangles, and existing crop, color, and caption behavior.
+- The host EGL/GLES compiler compiles and links both preview shaders. All eight uniforms and both vertex attributes used by Kotlin have active shader bindings. This check draws no frames and does not validate the phone's GPU driver.
+- APK signature verification passes. The APK declares version 0.4.0, version code 5, and includes the checked shader assets.
+
+The old live-preview source imposed a 125 ms frame interval and processed frames through bitmaps, JPEG encoding, and Compose state. The replacement keeps preview frames on GPU surfaces and removes that cap. This is a source-level diagnosis and implementation change; preview frame rate and latency have not been measured on a phone.
+
+The Android test sources include sticker rendering, upright layout dimensions, unchanged photo pixels around stickers, and the booth editing flow. They compile but were not executed for this update. No app was launched, no emulator was started, and no APK was installed. Visual appearance, camera lifecycle behavior, GPU fallback, and physical-device smoothness remain unverified.
+
 ## Version 0.3.1
 
 Checked locally on November 2, 2026. Photo import is removed from the camera, Tools, result handling, and storage API. The last-photo shortcut only opens the current camera draft.

@@ -111,8 +111,8 @@ class ExpandedOptionsTest {
 
     @Test
     fun boothAllowsThreeSecondsForEveryPose() {
-        assertEquals(listOf(3, 3, 3, 3), captureSteps(CaptureMode.Booth, 0))
-        assertEquals(listOf(10), captureSteps(CaptureMode.Photo, 10))
+        assertEquals(listOf(3, 3, 3, 3), captureSteps(CaptureMode.Booth, ShotTimer.Three))
+        assertEquals(listOf(10), captureSteps(CaptureMode.Photo, ShotTimer.Ten))
     }
 
     @Test
@@ -153,5 +153,49 @@ class ExpandedOptionsTest {
         val shortened = shortCaption(caption)
         assertEquals(36, shortened.codePointCount(0, shortened.length))
         assertEquals("🌸".repeat(36), shortened)
+    }
+
+    @Test
+    fun boothTimerAppliesBeforeEveryShot() {
+        ShotTimer.entries.forEach { timer ->
+            assertEquals(List(4) { timer.seconds }, captureSteps(CaptureMode.Booth, timer))
+            assertEquals(listOf(timer.seconds), captureSteps(CaptureMode.Photo, timer))
+        }
+    }
+
+    @Test
+    fun allOrientationsKeepPhotosUprightAndDecorationSlotsOnPaper() {
+        BoothLayout.entries.forEach { layout ->
+            val composition = boothComposition(layout, 1600)
+            assertEquals(1600, maxOf(composition.width, composition.height))
+            assertEquals(7, composition.stickerSlots.size)
+            assertTrue(requireNotNull(composition.captionArea).height > 0)
+            composition.stickerSlots.values.forEach { slot ->
+                assertTrue(
+                    slot.left >= 0 &&
+                        slot.top >= 0 &&
+                        slot.right <= composition.width &&
+                        slot.bottom <= composition.height,
+                )
+                composition.frames.forEach { frame ->
+                    assertTrue(
+                        "$layout sticker overlaps a photo",
+                        slot.right <= frame.left ||
+                            frame.right <= slot.left ||
+                            slot.bottom <= frame.top ||
+                            frame.bottom <= slot.top,
+                    )
+                }
+            }
+        }
+        assertEquals(listOf(BoothLayout.Grid), BoothFamily.Grid.layouts)
+        BoothFamily.entries
+            .filter { it != BoothFamily.Grid }
+            .forEach { family ->
+                assertEquals(
+                    setOf(BoothOrientation.Vertical, BoothOrientation.Horizontal),
+                    family.layouts.map { it.orientation }.toSet(),
+                )
+            }
     }
 }

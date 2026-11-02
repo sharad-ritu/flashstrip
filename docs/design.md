@@ -1,6 +1,6 @@
 # Flashstrip visual direction
 
-Version 0.3 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
+Version 0.4 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
 
 ## Palette and type
 
@@ -12,12 +12,18 @@ The viewfinder occupies at least 78% of the usable screen. The default photo sha
 
 There is no main-page filter carousel, catalog toolbar, brand heading, or shooting-mode explanation. Smaller photo shapes and booth framing appear over a dimmed live camera background so the crop remains clear.
 
-Reset on the camera restores Original, full shape, no frame or leak, normal strength, standard export, flash off, timer off, grid off, and 1× zoom. It selects Photo and retains the current lens. Reset in review clears edits and captions while retaining the source photo or four booth frames.
+Reset on the camera restores Original, full shape, no frame, normal strength, standard export, flash off, Photo timer off, Booth timer 3 seconds, grid off, and 1× zoom. It selects Photo and retains the current lens. Photo and Booth have separate Off/3/5/10-second timer choices; Booth applies its choice before every photo. Reset in review clears edits, captions, and stickers while retaining the source photo or four booth frames.
 
 ## Camera signatures
 
 Eight cameras replace the larger color-preset catalog. Digicam uses a detail ceiling, JPEG artifacts, quantization, and sensor noise. Old phone has much lower resolution and stronger compression. Disposable adds a film response curve, grain, soft corners, highlight bloom, and vignette. Instant fades blacks and softens focus. Toy camera has radial edge blur and separated color edges. Camcorder adds tracking displacement, color bleed, and scanlines. Monochrome uses a silver-film response and neutral grain. Original bypasses those effects.
 
-Live frames, camera-sheet samples, review, and export use the same processor. Original uses the native camera preview. Styled live processing is capped at 640 pixels and eight frames per second, with one worker and latest-frame backpressure. Saved images retain the chosen export size. These are creative simulations, not calibrated reproductions of specific camera hardware.
+Live preview uses CameraX surfaces and OpenGL ES 2.0 shaders, without CPU bitmap processing, JPEG encoding, or a fixed eight-fps limit. Preview shaders approximate the camera signature. Full still-image processing produces samples, review, and export. Saved images retain the chosen export size. Only style strength is exposed; grain, lens treatment, vignette, and glow stay part of the preset. These are creative simulations, not calibrated reproductions of specific camera hardware.
 
 Date stamps, Burst, Double Exposure, and automatic watermark text have been removed. Blank captions leave blank paper. Only text the user enters is printed.
+
+## Booth prints
+
+Photo strip, film strip, and postcard each offer vertical and horizontal versions. Grid has one square version. There is one orientation selector within Frame, shown only for layouts that support it. Photographs stay upright rather than rotating with the paper.
+
+Stickers are a separate booth-only editing tab. The built-in collection has 16 vector designs. Choose one of four corners or three inter-photo gaps, then select a design. Artwork occupies safe paper regions, preserving the photos and caption area. Empty positions and empty captions print no automatic decorations or branding.

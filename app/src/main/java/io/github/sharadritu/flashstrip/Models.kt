@@ -7,11 +7,20 @@ enum class CaptureMode(val label: String) {
     Booth("Booth"),
 }
 
-fun captureSteps(mode: CaptureMode, timer: Int): List<Int> =
-    when (mode) {
-        CaptureMode.Photo -> listOf(timer)
-        CaptureMode.Booth -> List(4) { 3 }
-    }
+enum class ShotTimer(val label: String, val seconds: Int) {
+    Off("Off", 0),
+    Three("3 seconds", 3),
+    Five("5 seconds", 5),
+    Ten("10 seconds", 10),
+}
+
+data class CaptureTimers(
+    val photo: ShotTimer = ShotTimer.Off,
+    val booth: ShotTimer = ShotTimer.Three,
+)
+
+fun captureSteps(mode: CaptureMode, timer: ShotTimer): List<Int> =
+    List(if (mode == CaptureMode.Booth) 4 else 1) { timer.seconds }
 
 enum class PhotoRatio(val label: String, val ratio: Float) {
     Full("Full", 9f / 16),
@@ -27,11 +36,68 @@ enum class PhotoFrame(val label: String) {
     Instant("Instant"),
 }
 
-enum class BoothLayout(val label: String) {
+enum class BoothOrientation(val label: String) {
+    Vertical("Vertical"),
+    Horizontal("Horizontal"),
+}
+
+enum class BoothFamily(val label: String) {
     Strip("Photo strip"),
     Grid("2 × 2"),
-    FilmStrip("Film strip"),
-    Postcard("Postcard"),
+    Film("Film strip"),
+    Postcard("Postcard");
+
+    val layouts
+        get() = BoothLayout.entries.filter { it.family == this }
+}
+
+// Only supported combinations exist: a square grid has no orientation state.
+enum class BoothLayout(val family: BoothFamily, val orientation: BoothOrientation?) {
+    Strip(BoothFamily.Strip, BoothOrientation.Vertical),
+    HorizontalStrip(BoothFamily.Strip, BoothOrientation.Horizontal),
+    Grid(BoothFamily.Grid, null),
+    FilmStrip(BoothFamily.Film, BoothOrientation.Horizontal),
+    VerticalFilmStrip(BoothFamily.Film, BoothOrientation.Vertical),
+    Postcard(BoothFamily.Postcard, BoothOrientation.Vertical),
+    LandscapePostcard(BoothFamily.Postcard, BoothOrientation.Horizontal);
+
+    val label
+        get() = family.label
+
+    val isFilm
+        get() = family == BoothFamily.Film
+
+    fun withFamily(value: BoothFamily) =
+        value.layouts.firstOrNull { it.orientation == orientation } ?: value.layouts.first()
+}
+
+enum class StickerSpot(val label: String) {
+    TopLeft("Top left"),
+    TopRight("Top right"),
+    BottomLeft("Bottom left"),
+    BottomRight("Bottom right"),
+    GapOne("Gap 1"),
+    GapTwo("Gap 2"),
+    GapThree("Gap 3"),
+}
+
+enum class StickerDesign(val label: String) {
+    Heart("Heart"),
+    Star("Star"),
+    Sparkles("Sparkles"),
+    Flower("Flower"),
+    Cherry("Cherries"),
+    Bow("Bow"),
+    Smile("Smile"),
+    Rainbow("Rainbow"),
+    Cloud("Cloud"),
+    Sun("Sun"),
+    Moon("Moon"),
+    Butterfly("Butterfly"),
+    Lightning("Lightning"),
+    Planet("Planet"),
+    Clover("Clover"),
+    Camera("Camera"),
 }
 
 enum class FrameTone(val label: String, val argb: Int, val dark: Boolean = false) {
@@ -43,13 +109,6 @@ enum class FrameTone(val label: String, val argb: Int, val dark: Boolean = false
     Sky("Sky", 0xFFBFD8EC.toInt()),
     Mint("Mint", 0xFFC5DBCC.toInt()),
     Ink("Ink", 0xFF30262D.toInt(), true),
-}
-
-enum class LightLeak(val label: String) {
-    None("Off"),
-    Amber("Amber"),
-    Rose("Rose"),
-    Prism("Prism"),
 }
 
 enum class ExportSize(val label: String, val longEdge: Int) {
@@ -100,9 +159,7 @@ data class EditOptions(
     val border: FrameTone = FrameTone.Pearl,
     val ratio: PhotoRatio = PhotoRatio.Full,
     val frame: PhotoFrame = PhotoFrame.None,
-    val leak: LightLeak = LightLeak.None,
-    val grainEnabled: Boolean = true,
-    val vignetteEnabled: Boolean = true,
+    val stickers: Map<StickerSpot, StickerDesign> = emptyMap(),
     val size: ExportSize = ExportSize.Standard,
     val caption: String = "",
 )

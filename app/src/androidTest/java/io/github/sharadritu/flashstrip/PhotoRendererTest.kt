@@ -81,6 +81,9 @@ class PhotoRendererTest {
                     val expected =
                         when (layout) {
                             BoothLayout.Strip -> 200 to 600
+                            BoothLayout.HorizontalStrip -> 600 to 180
+                            BoothLayout.VerticalFilmStrip -> 216 to 600
+                            BoothLayout.LandscapePostcard -> 600 to 480
                             BoothLayout.Grid -> 600 to 600
                             BoothLayout.FilmStrip -> 600 to 216
                             BoothLayout.Postcard -> 480 to 600
@@ -122,11 +125,9 @@ class PhotoRendererTest {
                 try {
                     assertFalse(plain.sameAs(captioned))
                     val composition = boothComposition(layout, 600)
-                    val footerTop = composition.frames.maxOf { it.bottom }.toInt() + 2
-                    val footerBottom =
-                        if (layout == BoothLayout.FilmStrip)
-                            (composition.height - composition.width * .04f).toInt()
-                        else composition.height
+                    val captionArea = requireNotNull(composition.captionArea)
+                    val footerTop = captionArea.top.toInt() + 2
+                    val footerBottom = captionArea.bottom.toInt()
                     for (y in footerTop until footerBottom) for (x in
                         (plain.width * .15f).toInt() until
                             (plain.width * .85f).toInt()) assertEquals(
@@ -285,43 +286,26 @@ class PhotoRendererTest {
     }
 
     @Test
-    fun printFramesAndLightLeaksChangeTheFinishedPhoto() {
+    fun printFramesUseTheSelectedPaper() {
         val source = photo(Color.GRAY)
         try {
-            val base = EditOptions(look = Look.Original)
-            val plain = renderer.render(Draft(SinglePhoto(source), base), 300)
-            try {
-                LightLeak.entries
-                    .filter { it != LightLeak.None }
-                    .forEach { leak ->
-                        val leaked =
-                            renderer.render(Draft(SinglePhoto(source), base.copy(leak = leak)), 300)
-                        try {
-                            assertFalse(plain.sameAs(leaked))
-                        } finally {
-                            leaked.recycle()
-                        }
+            PhotoFrame.entries
+                .filter { it != PhotoFrame.None }
+                .forEach { frame ->
+                    val image =
+                        renderer.render(
+                            Draft(
+                                SinglePhoto(source),
+                                EditOptions(frame = frame, border = FrameTone.Cherry),
+                            ),
+                            300,
+                        )
+                    try {
+                        assertEquals(FrameTone.Cherry.argb, image.getPixel(0, 0))
+                    } finally {
+                        image.recycle()
                     }
-                PhotoFrame.entries
-                    .filter { it != PhotoFrame.None }
-                    .forEach { frame ->
-                        val framed =
-                            renderer.render(
-                                Draft(
-                                    SinglePhoto(source),
-                                    base.copy(frame = frame, border = FrameTone.Cherry),
-                                ),
-                                300,
-                            )
-                        try {
-                            assertEquals(FrameTone.Cherry.argb, framed.getPixel(0, 0))
-                        } finally {
-                            framed.recycle()
-                        }
-                    }
-            } finally {
-                plain.recycle()
-            }
+                }
         } finally {
             source.delete()
         }
@@ -350,7 +334,7 @@ class PhotoRendererTest {
     }
 
     @Test
-    fun livePreviewAndExportUseIdenticalCameraTreatment() {
+    fun rasterSamplesAndExportsUseIdenticalCameraTreatment() {
         val source = File(context.cacheDir, "pipeline-${UUID.randomUUID()}.png")
         val scene = SampleScene.draw()
         source.outputStream().use { scene.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -383,7 +367,7 @@ class PhotoRendererTest {
             val image =
                 renderer.preview(
                     scene,
-                    EditOptions(look = look, grainEnabled = false, vignetteEnabled = false),
+                    EditOptions(look = look),
                     1f,
                     900,
                 )
@@ -412,8 +396,6 @@ class PhotoRendererTest {
                     scene,
                     EditOptions(
                         look = Look.ToyCamera,
-                        grainEnabled = false,
-                        vignetteEnabled = false,
                     ),
                     1f,
                     900,
@@ -448,6 +430,52 @@ class PhotoRendererTest {
                 )
             } finally {
                 image.recycle()
+            }
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun builtInStickersDrawOnlyOnThePaperForEveryOrientation() {
+        val source = photo(Color.CYAN)
+        try {
+            val photos = PhotoSequence(source, source, source, source)
+            BoothLayout.entries.forEach { layout ->
+                val options =
+                    EditOptions(
+                        layout = layout,
+                        stickers =
+                            StickerSpot.entries.associateWith {
+                                StickerDesign.entries[it.ordinal % StickerDesign.entries.size]
+                            },
+                    )
+                val plain = renderer.render(Draft(photos, options.copy(stickers = emptyMap())), 500)
+                val decorated = renderer.render(Draft(photos, options), 500)
+                try {
+                    assertFalse("Stickers should be visible in $layout", plain.sameAs(decorated))
+                    boothComposition(layout, 500).frames.forEach { frame ->
+                        for (y in frame.top.toInt() + 1 until frame.bottom.toInt() - 1) for (x in
+                            frame.left.toInt() + 1 until frame.right.toInt() - 1) assertEquals(
+                            "A sticker covered a photo in $layout",
+                            plain.getPixel(x, y),
+                            decorated.getPixel(x, y),
+                        )
+                    }
+                } finally {
+                    plain.recycle()
+                    decorated.recycle()
+                }
+            }
+            StickerDesign.entries.forEach { design ->
+                val icon = StickerArt.icon(design)
+                try {
+                    val pixels = IntArray(icon.width * icon.height)
+                    icon.getPixels(pixels, 0, icon.width, 0, 0, icon.width, icon.height)
+                    assertTrue("Empty sticker: $design", pixels.any { Color.alpha(it) > 0 })
+                } finally {
+                    icon.recycle()
+                }
             }
         } finally {
             source.delete()

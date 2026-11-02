@@ -54,8 +54,8 @@ private sealed interface PreviewState {
 
 private enum class EditTab {
     Looks,
-    Adjust,
     Frame,
+    Stickers,
     Finish,
 }
 
@@ -77,7 +77,14 @@ fun ReviewScreen(
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(EditTab.Looks) }
-    val tabs = EditTab.entries
+    val tabs = EditTab.entries.filter { sequence || it != EditTab.Stickers }
+    val activeTab = tab.takeIf { it in tabs } ?: EditTab.Looks
+    var stickerSpot by rememberSaveable { mutableStateOf(StickerSpot.TopLeft) }
+    val stickerIcons =
+        remember(sequence) {
+            if (!sequence) emptyMap()
+            else StickerDesign.entries.associateWith { StickerArt.icon(it) }
+        }
     var styles by remember { mutableStateOf(false) }
     val options = draft.options
     val preview by
@@ -99,7 +106,6 @@ fun ReviewScreen(
                                     options.copy(
                                         look = Look.Original,
                                         strength = 1f,
-                                        leak = LightLeak.None,
                                     ),
                             )
                         else draft
@@ -212,7 +218,7 @@ fun ReviewScreen(
                     )
             }
         ScrollableTabRow(
-            selectedTabIndex = tabs.indexOf(tab),
+            selectedTabIndex = tabs.indexOf(activeTab),
             containerColor = Shell,
             contentColor = Cherry,
             edgePadding = 12.dp,
@@ -220,23 +226,25 @@ fun ReviewScreen(
         ) {
             tabs.forEach { value ->
                 Tab(
-                    selected = tab == value,
+                    selected = activeTab == value,
                     onClick = {
                         focus.clearFocus()
                         tab = value
                     },
                     enabled = !busy,
                     modifier = Modifier.testTag("edit-${value.name}"),
-                    text = { Text(value.name, fontSize = 13.sp) },
+                    text = {
+                        Text(if (value == EditTab.Looks) "Style" else value.name, fontSize = 13.sp)
+                    },
                 )
             }
         }
-        key(tab) {
+        key(activeTab) {
             LazyColumn(
                 Modifier.weight(if (keyboard) 1f else .5f).fillMaxWidth().testTag("edit-panel"),
                 contentPadding = PaddingValues(bottom = 12.dp),
             ) {
-                when (tab) {
+                when (activeTab) {
                     EditTab.Looks -> {
                         item {
                             Column(
@@ -273,58 +281,44 @@ fun ReviewScreen(
                             }
                         }
                     }
-                    EditTab.Adjust -> {
-                        item {
-                            StrengthControl("Filter strength", options.strength, !busy) {
-                                update(options.copy(strength = it))
-                            }
-                        }
-                        item {
-                            ToggleRow("Film grain", options.grainEnabled, !busy) {
-                                update(options.copy(grainEnabled = it))
-                            }
-                        }
-                        item {
-                            ToggleRow("Vignette", options.vignetteEnabled, !busy) {
-                                update(options.copy(vignetteEnabled = it))
-                            }
-                        }
-                        item { PanelLabel("Light leak") }
-                        item {
-                            ChoiceStrip(
-                                LightLeak.entries,
-                                options.leak,
-                                { it.label },
-                                !busy,
-                                "leak",
-                            ) {
-                                update(options.copy(leak = it))
-                            }
-                        }
-                    }
                     EditTab.Frame -> {
                         if (sequence) {
                             item { PanelLabel("Choose a layout") }
                             item {
                                 ChoiceStrip(
-                                    BoothLayout.entries,
-                                    options.layout,
+                                    BoothFamily.entries,
+                                    options.layout.family,
                                     { it.label },
                                     !busy,
-                                    "layout",
+                                    "family",
                                 ) {
+                                    val layout = options.layout.withFamily(it)
                                     update(
                                         options.copy(
-                                            layout = it,
+                                            layout = layout,
                                             border =
                                                 if (
-                                                    it == BoothLayout.FilmStrip &&
+                                                    layout.isFilm &&
                                                         options.border == FrameTone.Pearl
                                                 )
                                                     FrameTone.Ink
                                                 else options.border,
                                         ),
                                     )
+                                }
+                            }
+                            if (options.layout.family.layouts.size > 1) {
+                                item { PanelLabel("Orientation") }
+                                item {
+                                    ChoiceStrip(
+                                        options.layout.family.layouts,
+                                        options.layout,
+                                        { it.orientation?.label ?: "Square" },
+                                        !busy,
+                                        "orientation",
+                                    ) {
+                                        update(options.copy(layout = it))
+                                    }
                                 }
                             }
                             item {
@@ -437,6 +431,112 @@ fun ReviewScreen(
                             }
                         }
                     }
+                    EditTab.Stickers -> {
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Decorate the paper",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                TextButton(
+                                    onClick = { update(options.copy(stickers = emptyMap())) },
+                                    enabled = !busy && options.stickers.isNotEmpty(),
+                                ) {
+                                    Text("Clear all")
+                                }
+                            }
+                        }
+                        item { PanelLabel("Choose a corner or gap") }
+                        item {
+                            ChoiceStrip(
+                                StickerSpot.entries,
+                                stickerSpot,
+                                { it.label },
+                                !busy,
+                                "sticker-spot",
+                            ) {
+                                stickerSpot = it
+                            }
+                        }
+                        item {
+                            Text(
+                                "${stickerSpot.label}: ${options.stickers[stickerSpot]?.label ?: "Empty"}",
+                                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                color = Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        item {
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf<StickerDesign?>(null).plus(StickerDesign.entries).forEach {
+                                    design ->
+                                    val selected = options.stickers[stickerSpot] == design
+                                    Column(
+                                        Modifier.width(58.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) Shell else Color.Transparent)
+                                            .border(
+                                                if (selected) 2.dp else 0.dp,
+                                                if (selected) Cherry else Color.Transparent,
+                                                RoundedCornerShape(10.dp),
+                                            )
+                                            .clickable(enabled = !busy) {
+                                                update(
+                                                    options.copy(
+                                                        stickers =
+                                                            if (design == null)
+                                                                options.stickers - stickerSpot
+                                                            else
+                                                                options.stickers +
+                                                                    (stickerSpot to design),
+                                                    ),
+                                                )
+                                            }
+                                            .testTag("sticker-${design?.name ?: "None"}")
+                                            .semantics {
+                                                this.selected = selected
+                                                contentDescription =
+                                                    design?.label ?: "Remove sticker"
+                                            }
+                                            .padding(5.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        if (design == null)
+                                            Icon(
+                                                Icons.Outlined.Block,
+                                                null,
+                                                Modifier.size(42.dp),
+                                                tint = Muted,
+                                            )
+                                        else
+                                            Image(
+                                                requireNotNull(stickerIcons[design])
+                                                    .asImageBitmap(),
+                                                null,
+                                                Modifier.size(42.dp),
+                                            )
+                                        Text(design?.label ?: "None", maxLines = 1, fontSize = 9.sp)
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Text(
+                                "Stickers stay on the paper, outside your photos.",
+                                Modifier.padding(20.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
+                        }
+                    }
                     EditTab.Finish -> {
                         if (sequence || options.frame == PhotoFrame.Instant)
                             item {
@@ -500,7 +600,7 @@ fun ReviewScreen(
                 Text(
                     if (busy) "Working…"
                     else if (sequence)
-                        "Save ${if(options.layout==BoothLayout.Strip||options.layout==BoothLayout.FilmStrip)"strip"else"collage"}"
+                        "Save ${if(options.layout.family==BoothFamily.Strip||options.layout.isFilm)"strip"else"collage"}"
                     else "Save photo",
                 )
             }
@@ -558,27 +658,6 @@ private fun StrengthControl(
         Slider(
             value = value,
             onValueChange = onChange,
-            enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = label },
-        )
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    label: String,
-    value: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(
-            checked = value,
-            onCheckedChange = onChange,
             enabled = enabled,
             modifier = Modifier.semantics { contentDescription = label },
         )

@@ -1,6 +1,6 @@
 # Flashstrip visual direction
 
-Version 0.4 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
+Version 0.4.2 keeps the user's soft pink and cherry palette and makes the camera the primary interface.
 
 ## Palette and type
 
@@ -18,7 +18,7 @@ Reset on the camera restores Original, full shape, no frame, normal strength, st
 
 Eight cameras replace the larger color-preset catalog. Digicam uses a detail ceiling, JPEG artifacts, quantization, and sensor noise. Old phone has much lower resolution and stronger compression. Disposable adds a film response curve, grain, soft corners, highlight bloom, and vignette. Instant fades blacks and softens focus. Toy camera has radial edge blur and separated color edges. Camcorder adds tracking displacement, color bleed, and scanlines. Monochrome uses a silver-film response and neutral grain. Original bypasses those effects.
 
-Live preview uses CameraX surfaces and OpenGL ES 2.0 shaders, without CPU bitmap processing, JPEG encoding, or a fixed eight-fps limit. Preview shaders approximate the camera signature. Full still-image processing produces samples, review, and export. Saved images retain the chosen export size. Only style strength is exposed; grain, lens treatment, vignette, and glow stay part of the preset. These are creative simulations, not calibrated reproductions of specific camera hardware.
+Live preview uses CameraX's native PreviewView with a lightweight hardware view color filter. It shows the selected camera's colors. Full texture, grain, lens effects, and tone curves appear after capture in review and export. The camera picker explains this difference beside its finished-photo samples. There is no custom surface processor, per-frame bitmap conversion, or app-imposed frame-rate cap. Saved images retain the chosen export size. Only style strength is exposed; grain, lens treatment, vignette, and glow stay part of the preset. These are creative simulations, not calibrated reproductions of specific camera hardware.
 
 Date stamps, Burst, Double Exposure, and automatic watermark text have been removed. Blank captions leave blank paper. Only text the user enters is printed.
 

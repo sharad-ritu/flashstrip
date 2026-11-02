@@ -1,5 +1,21 @@
 # Verification
 
+## Version 0.4.2
+
+The user reported a frozen first frame and recurring black previews after installing 0.4.1, and requested a different approach.
+
+The custom processor stored its `Input` data class in a hash set. The generated hash included its mutable transform array and queue flag. After the first transform update, `created in inputs` returned false, so subsequent render callbacks skipped that active input. Cleanup used the same mutable key.
+
+A temporary Kotlin/JVM harness compiled the unchanged `Input` definition from 0.4.1 with inert stand-ins for its two Android resource types. Set membership succeeded before the first transform and failed afterward with `After first transform: active input found = false`. This reproduced the tracking defect without running Android. The temporary harness was removed. It did not reproduce the phone's camera or GPU driver.
+
+Version 0.4.2 removes the custom processor rather than retaining that frame-ownership mechanism. CameraX streams directly to PreviewView. A cached view paint previews colors; the full still-image renderer retains retro texture, grain, compression, lens effects, and tone curves for review and export. The custom GL thread, shader assets, and shader-check script are removed. The camera picker explains the preview's color-only treatment.
+
+The new `scripts/check-native-preview.py` guard failed against the custom processor and passes after its removal. CI runs this guard to reject app-owned surface processors, GL contexts, and image analyzers. This verifies the architectural boundary, not continuous frame delivery on a phone.
+
+Kotlin formatting, Android lint, all 12 JVM tests, Android-test-source compilation, and the optimized APK build pass on November 2, 2026. Signature verification passes for version 0.4.2, version code 7. Inspection of the packaged APK confirms that the custom shader assets and `FlashstripPreviewGL` thread are absent.
+
+No app launch, emulator, installation, or Android instrumentation run was performed for this update. Physical-camera continuity, resume behavior, and preview colors remain unverified on the user's phone.
+
 ## Version 0.4.1
 
 The user reported a nearly black styled preview and clipped letters in the camera picker after installing 0.4.0.

@@ -59,6 +59,12 @@ fun CameraStyleSheet(
             )
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close cameras") }
         }
+        Text(
+            "Preview shows colors. Full retro texture appears after capture.",
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).testTag("camera-styles"),

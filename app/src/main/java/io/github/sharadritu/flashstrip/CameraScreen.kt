@@ -114,7 +114,6 @@ fun CameraScreen(
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
     var shot by remember { mutableIntStateOf(0) }
-    var gpuFailed by remember { mutableStateOf(false) }
     val capturing = captureJob != null
     val blocked = capturing || busy
     val sequence = mode == CaptureMode.Booth && onCancelRetake == null
@@ -123,24 +122,16 @@ fun CameraScreen(
             ?: if (sequence)
                 boothComposition(options.layout, 1000).frames.first().let { it.width / it.height }
             else singleFrameRatio(options)
-    val pipeline =
-        remember(controller) {
-            GpuCameraPreview(context.applicationContext, executor) {
-                gpuFailed = true
-                controller.setEffects(emptySet())
-                onMessage(
-                    "Live effect unavailable. Using a color preview; saved photos keep the full style.",
-                )
-            }
+    // CameraX owns frame delivery. Only recolor the view; process texture after capture.
+    val previewPaint =
+        remember(options.look, options.strength) {
+            if (options.look == Look.Original || options.strength == 0f) null
+            else
+                Paint().apply {
+                    colorFilter =
+                        ColorMatrixColorFilter(options.look.color.matrix(options.strength))
+                }
         }
-    DisposableEffect(pipeline) {
-        controller.setEffects(setOf(pipeline.effect))
-        onDispose {
-            controller.unbind()
-            pipeline.close()
-        }
-    }
-    SideEffect { pipeline.update(options.look, options.strength) }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
     BackHandler(enabled = capturing) { captureJob?.cancel() }
     DisposableEffect(previewView, owner) {
@@ -265,21 +256,15 @@ fun CameraScreen(
                 AndroidView(
                     factory = { previewView },
                     update = { view ->
-                        if (gpuFailed)
-                            view.setLayerType(
-                                View.LAYER_TYPE_HARDWARE,
-                                Paint().apply {
-                                    colorFilter =
-                                        ColorMatrixColorFilter(
-                                            options.look.color.matrix(options.strength),
-                                        )
-                                },
-                            )
-                        else view.setLayerType(View.LAYER_TYPE_NONE, null)
+                        view.setLayerType(
+                            if (previewPaint == null) View.LAYER_TYPE_NONE
+                            else View.LAYER_TYPE_HARDWARE,
+                            previewPaint,
+                        )
                     },
                     modifier =
                         Modifier.fillMaxSize().testTag("live-style-preview").semantics {
-                            contentDescription = "Live ${options.look.label} preview"
+                            contentDescription = "Live ${options.look.label} color preview"
                         },
                 )
                 Canvas(Modifier.fillMaxSize()) {

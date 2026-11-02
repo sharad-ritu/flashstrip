@@ -24,7 +24,7 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - run: scripts/format-kotlin.sh --dry-run --set-exit-if-changed
-      - run: python3 scripts/check-preview-shaders.py --mediump-only
+      - run: python3 scripts/check-native-preview.py
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assemblePreview
       - uses: actions/upload-artifact@v4
         with:

@@ -17,7 +17,7 @@ Choose from eight cameras:
 - **Camcorder:** color bleed, tracking displacement, and scanlines.
 - **Black & white:** neutral film grain and a dense contrast curve.
 
-These are creative camera simulations, not calibrated reproductions of specific hardware. Live effects use a CameraX GPU surface processor and OpenGL ES 2.0 shaders. Frames stay on the GPU instead of being copied to bitmaps, JPEG-encoded, and sent through Compose. The old eight-fps limit is removed. The live preview approximates texture, limited detail, lens effects, and tone response; full JPEG artifacts and still-image processing are applied after capture. Device smoothness has not been measured for this build. If the GPU effect fails, the app falls back to a native color preview while keeping the full treatment in saved photos.
+These are creative camera simulations, not calibrated reproductions of specific hardware. CameraX streams directly to its native viewfinder. A lightweight view color filter previews the selected camera's colors. Grain, low-resolution texture, JPEG artifacts, lens effects, and tone curves appear after capture, in review and saved photos. Live frames do not pass through an app-owned surface processor, bitmap conversion, JPEG encoding, or Compose frame state. There is no app-imposed frame-rate cap. Physical-device smoothness remains unverified for this build.
 
 ## Edit and reset
 
@@ -49,11 +49,11 @@ Use `./gradlew assembleDebug` for a debuggable APK at `app/build/outputs/apk/deb
 
 ```sh
 scripts/format-kotlin.sh --dry-run --set-exit-if-changed
+python3 scripts/check-native-preview.py
 ./gradlew lintDebug testDebugUnitTest compileDebugAndroidTestKotlin assemblePreview
-python3 scripts/check-preview-shaders.py
 ```
 
-The shader check uses the host software GL compiler to compile and link GLSL. It also evaluates the pixel-grid expression at half precision to detect overflow on older GPUs. The default check renders no frames and requires Linux EGL/GLES libraries. Use `--mediump-only` for the arithmetic check without those libraries; CI runs this check. Use `--render-fixtures` to pass synthetic colored textures through the production external-OES shader and check their output pixels. None of these checks starts an Android app or emulator. JVM tests execute locally; Android test sources are only compiled by these commands.
+The native-preview check rejects custom surface processors, GL contexts, and image-analysis callbacks in app code. CI runs the same check to keep frame delivery inside CameraX. This is an architecture check, not a device preview test. None of these commands starts an Android app or emulator. JVM tests execute locally; Android test sources are only compiled by these commands.
 
 For an explicitly requested emulator test run:
 
@@ -65,8 +65,7 @@ The formatter downloads ktfmt 0.65 into the ignored `.tools` directory. Run it w
 
 ## Project structure
 
-- `CameraScreen.kt` owns the camera layout, controls, and capture flow.
-- `GpuCameraPreview.kt` owns the CameraX surface processor, GL context, and preview lifecycle. `assets/shaders` holds its GLSL programs.
+- `CameraScreen.kt` owns the camera layout, native CameraX preview, view color filter, controls, and capture flow.
 - `CameraEffects.kt` implements detail, compression, tone response, lens effects, and texture. `Looks.kt` defines the eight camera signatures.
 - `LookPicker.kt` shows the camera sheet. `SampleScene.kt` draws its fallback illustration.
 - `ReviewScreen.kt` owns editing. `FlashstripViewModel.kt` retains the current draft and retakes across activity recreation.

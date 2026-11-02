@@ -28,3 +28,7 @@ No system packages or application dependencies were added. CameraX's existing im
 ## Version 0.4 update
 
 No system packages or app dependencies were added. GPU preview uses Android's EGL/GLES APIs and the existing CameraX SurfaceProcessor API. A host shader compile/link check uses the machine's existing EGL/GLES libraries without rendering frames or starting Android. The update is build-only: no device/emulator launch, installation, or instrumentation run is authorized by this task.
+
+## Version 0.4.2 update
+
+No packages or dependencies were added. The custom GPU preview, shader assets, and host shader tooling were removed. CameraX now streams directly to PreviewView with a view color filter. A Python standard-library check enforces that app code does not add custom surface processors, GL contexts, or image analyzers. No app launch or installation was performed for this correction.

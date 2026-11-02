@@ -20,3 +20,7 @@ The project does not need Flutter, Node, a backend, an API key, or an AI service
 ## Version 0.2 update
 
 The redesign uses the existing Kotlin and Android tools. No additional system packages or global tools were installed. A `preview` Gradle build enables R8 code shrinking and resource shrinking while retaining the local debug signing key for development updates. Catalog sample images are drawn by Android Canvas in the app.
+
+## Version 0.3 update
+
+No system packages or application dependencies were added. CameraX's existing image analysis API feeds a bounded live preview through the same native Bitmap processor used for export. Version 0.3 is built and tested on an emulator; it is not installed on the user's phone without a new request.

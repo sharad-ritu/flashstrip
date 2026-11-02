@@ -43,32 +43,21 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
             EditOptions(
                 look =
                     Look.entries.firstOrNull { it.name == preferences.getString("look", null) }
-                        ?: Look.Digicam,
-                timestamp = preferences.getBoolean("timestamp", false),
-                strength = preferences.getFloat("strength", 1f).coerceIn(0f, 1f),
+                        ?: Look.Original,
+                strength =
+                    if (preferences.getInt("uiRevision", 0) >= 3)
+                        preferences.getFloat("strength", 1f).coerceIn(0f, 1f)
+                    else 1f,
                 ratio =
                     PhotoRatio.entries.firstOrNull {
-                        it.name == preferences.getString("ratio", null)
-                    } ?: PhotoRatio.Portrait,
+                        preferences.getInt("uiRevision", 0) >= 3 &&
+                            it.name == preferences.getString("ratio", null)
+                    } ?: PhotoRatio.Full,
             ),
         )
     }
     var busy by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf<Draft?>(null) }
-    var favorites by remember {
-        mutableStateOf(
-            Look.entries
-                .filter {
-                    it.name in preferences.getStringSet("favoriteLooks", emptySet()).orEmpty()
-                }
-                .toSet(),
-        )
-    }
-    fun favorite(look: Look) {
-        favorites = if (look in favorites) favorites - look else favorites + look
-        preferences.edit().putStringSet("favoriteLooks", favorites.map { it.name }.toSet()).apply()
-    }
-
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
     }
@@ -82,7 +71,8 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
             preferences
                 .edit()
                 .putString("look", value.look.name)
-                .putBoolean("timestamp", value.timestamp)
+                .remove("timestamp")
+                .putInt("uiRevision", 3)
                 .putFloat("strength", value.strength)
                 .putString("ratio", value.ratio.name)
                 .apply()
@@ -154,8 +144,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     busy = busy,
                     mode = model.captureMode,
                     onMode = { model.captureMode = it },
-                    favorites = favorites,
-                    onFavorite = ::favorite,
                     lastSource = model.lastDraft?.photos?.sources?.first(),
                     onOptions = { rememberOptions(it) },
                     onCaptured = { model.accept(it, options) },
@@ -178,8 +166,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     busy = busy,
                     mode = CaptureMode.Photo,
                     onMode = {},
-                    favorites = favorites,
-                    onFavorite = ::favorite,
                     onOptions = {},
                     onCaptured = { model.accept(it, screen.options) },
                     onImport = {},
@@ -193,8 +179,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     draft = screen.draft,
                     renderer = renderer,
                     busy = busy,
-                    favorites = favorites,
-                    onFavorite = ::favorite,
                     onOptions = {
                         model.update(it)
                         rememberOptions(it)

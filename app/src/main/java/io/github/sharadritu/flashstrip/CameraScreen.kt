@@ -4,15 +4,13 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.net.Uri
 import android.provider.Settings
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.view.CameraController
@@ -41,9 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -56,12 +52,9 @@ import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
-private data class PendingExposure(val file: File, val preview: Bitmap, val createdAt: Long)
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
     options: EditOptions,
@@ -70,8 +63,6 @@ fun CameraScreen(
     busy: Boolean,
     mode: CaptureMode,
     onMode: (CaptureMode) -> Unit,
-    favorites: Set<Look>,
-    onFavorite: (Look) -> Unit,
     onOptions: (EditOptions) -> Unit,
     onCaptured: (PhotoSession) -> Unit,
     onImport: () -> Unit,
@@ -88,7 +79,9 @@ fun CameraScreen(
     val haptics = LocalHapticFeedback.current
     val controller = remember {
         LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+            imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
+            imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
         }
     }
     val previewView = remember {
@@ -114,34 +107,42 @@ fun CameraScreen(
     var flash by rememberSaveable { mutableStateOf(false) }
     var grid by rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    var retry by remember { mutableIntStateOf(0) }
     var timer by rememberSaveable { mutableIntStateOf(0) }
-    var about by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var tools by remember { mutableStateOf(false) }
+    var styles by remember { mutableStateOf(false) }
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
     var shot by remember { mutableIntStateOf(0) }
-    var exposing by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<PendingExposure?>(null) }
+    var liveFrame by remember { mutableStateOf<LiveFrame?>(null) }
+    var liveError by remember { mutableStateOf(false) }
     val capturing = captureJob != null
     val blocked = capturing || busy
-    val sequence =
-        (mode == CaptureMode.Booth || mode == CaptureMode.Burst) && onCancelRetake == null
-    fun aspectFor(value: CaptureMode): Float =
-        if (value == CaptureMode.Booth || value == CaptureMode.Burst) {
-            val frame = boothComposition(options.layout, 1000).frames.first()
-            frame.width / frame.height
-        } else singleFrameRatio(options)
-    val aspect = retakeAspect ?: aspectFor(mode)
-    fun discardExposure() {
-        pending?.file?.delete()
-        pending = null
-    }
-
+    val sequence = mode == CaptureMode.Booth && onCancelRetake == null
+    val aspect =
+        retakeAspect
+            ?: if (sequence)
+                boothComposition(options.layout, 1000).frames.first().let { it.width / it.height }
+            else singleFrameRatio(options)
+    val request = PreviewRequest(options, aspect, front)
+    val pipeline =
+        remember(controller) {
+            LiveCameraPreview(
+                controller,
+                renderer,
+                executor,
+                request,
+                {
+                    liveFrame = it
+                    liveError = false
+                },
+                { liveError = true },
+            )
+        }
+    SideEffect { pipeline.update(request) }
+    DisposableEffect(pipeline) { onDispose { pipeline.close() } }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
-    DisposableEffect(Unit) { onDispose { pending?.file?.delete() } }
-    BackHandler(enabled = capturing || pending != null) {
-        if (capturing) captureJob?.cancel() else discardExposure()
-    }
+    BackHandler(enabled = capturing) { captureJob?.cancel() }
     DisposableEffect(previewView, owner) {
         val observer =
             Observer<PreviewView.StreamState> { ready = it == PreviewView.StreamState.STREAMING }
@@ -163,6 +164,8 @@ fun CameraScreen(
         var active = true
         ready = false
         cameraError = null
+        liveFrame = null
+        liveError = false
         flash = false
         zoom = 1f
         if (granted)
@@ -197,57 +200,49 @@ fun CameraScreen(
             controller.imageCaptureFlashMode =
                 if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
     }
-
+    fun changeZoom(value: Float) {
+        val future = controller.setZoomRatio(value)
+        future.addListener(
+            {
+                try {
+                    future.get()
+                    zoom = value
+                } catch (_: Exception) {
+                    onMessage("Zoom is unavailable on this camera.")
+                }
+            },
+            executor,
+        )
+    }
+    fun reset() {
+        onOptions(EditOptions())
+        onMode(CaptureMode.Photo)
+        timer = 0
+        flash = false
+        grid = false
+        tools = false
+        if (ready) changeZoom(1f)
+    }
     fun shoot() {
         captureJob = scope.launch {
             val files = mutableListOf<File>()
             var delivered = false
-            val createdAt = System.currentTimeMillis()
             try {
-                val steps =
-                    captureSteps(if (onCancelRetake != null) CaptureMode.Photo else mode, timer)
-                steps.forEachIndexed { index, step ->
-                    shot = index + 1
-                    if (step.pauseMillis > 0) delay(step.pauseMillis)
-                    for (second in step.countdownSeconds downTo 1) {
-                        countdown = second
-                        delay(1000)
-                    }
-                    countdown = 0
-                    exposing = true
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    files += controller.capture(storage.newSourceFile(), front, executor)
-                    exposing = false
-                }
-                when {
-                    mode == CaptureMode.Double && onCancelRetake == null -> {
-                        val first = pending
-                        if (first == null) {
-                            val image =
-                                withContext(Dispatchers.Default) {
-                                    renderer.decode(files.single(), 700)
-                                }
-                            pending = PendingExposure(files.single(), image, createdAt)
-                        } else {
-                            val photos = DoubleExposure(first.file, files.single(), first.createdAt)
-                            pending = null
-                            onCaptured(photos)
+                captureSteps(if (onCancelRetake != null) CaptureMode.Photo else mode, timer)
+                    .forEachIndexed { index, seconds ->
+                        shot = index + 1
+                        for (second in seconds downTo 1) {
+                            countdown = second
+                            delay(1000)
                         }
+                        countdown = 0
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        files += controller.capture(storage.newSourceFile(), front, executor)
                     }
-                    sequence ->
-                        onCaptured(
-                            PhotoSequence(
-                                files[0],
-                                files[1],
-                                files[2],
-                                files[3],
-                                createdAt,
-                                if (mode == CaptureMode.Burst) SequenceKind.Burst
-                                else SequenceKind.Booth,
-                            ),
-                        )
-                    else -> onCaptured(SinglePhoto(files.single(), createdAt))
-                }
+                val photos =
+                    if (sequence) PhotoSequence(files[0], files[1], files[2], files[3])
+                    else SinglePhoto(files.single())
+                onCaptured(photos)
                 delivered = true
             } catch (error: CancellationException) {
                 throw error
@@ -258,427 +253,266 @@ fun CameraScreen(
                 captureJob = null
                 countdown = 0
                 shot = 0
-                exposing = false
             }
         }
     }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 18.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onCancelRetake != null)
-                IconButton(onClick = onCancelRetake, enabled = !blocked) {
-                    Icon(Icons.Outlined.Close, "Cancel retake")
-                }
-            Icon(Icons.Outlined.CameraAlt, null, tint = Cherry, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(9.dp))
-            Text(
-                if (onCancelRetake == null) "Flashstrip" else "Retake photo",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (onCancelRetake == null) {
-                IconButton(
-                    onClick = onImport,
-                    enabled = !blocked,
-                    modifier = Modifier.testTag("import-photo"),
-                ) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, "Import a photo", tint = Cherry)
-                }
-                IconButton(onClick = { about = true }, enabled = !blocked) {
-                    Icon(Icons.Outlined.MoreHoriz, "About Flashstrip", tint = Muted)
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize().testTag("camera-screen")) {
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.weight(1f).fillMaxWidth().background(Ink).testTag("viewfinder"),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.aspectRatio(aspect)
-                    .border(2.dp, Rim, RoundedCornerShape(26.dp))
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Ink)
-                    .testTag("viewfinder"),
-            ) {
-                if (granted && cameraError == null) {
-                    AndroidView(
-                        factory = { previewView },
-                        update = { view ->
-                            view.setLayerType(
-                                View.LAYER_TYPE_HARDWARE,
-                                Paint().apply {
-                                    colorFilter =
-                                        ColorMatrixColorFilter(
-                                            options.look.color.matrix(options.strength),
-                                        )
-                                },
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (!ready)
-                        CircularProgressIndicator(
-                            Modifier.align(Alignment.Center),
-                            color = Color.White,
-                        )
-                } else
-                    Column(
-                        Modifier.align(Alignment.Center)
-                            .verticalScroll(rememberScrollState())
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            Icons.Outlined.NoPhotography,
-                            null,
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            cameraError
-                                ?: "Allow camera access to take photos. You can still import a photo.",
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                        )
-                        TextButton(
-                            onClick = {
-                                if (granted) retry++
-                                else permission.launch(Manifest.permission.CAMERA)
-                            },
-                        ) {
-                            Text(if (granted) "Retry" else "Enable camera", color = Color.White)
-                        }
-                        if (!granted)
-                            TextButton(
-                                onClick = {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.parse("package:${context.packageName}"),
-                                        ),
-                                    )
-                                },
-                            ) {
-                                Text("Open settings", color = Color.White)
-                            }
-                    }
-                pending?.let { first ->
-                    Image(
-                        first.preview.asImageBitmap(),
-                        "First exposure overlay",
-                        Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        colorFilter =
-                            androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                                androidx.compose.ui.graphics.ColorMatrix(
-                                    options.look.color.matrix(options.strength),
-                                ),
+            if (granted && cameraError == null) {
+                val styled =
+                    (options.look != Look.Original && options.strength > 0f) ||
+                        options.leak != LightLeak.None
+                AndroidView(
+                    factory = { previewView },
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .then(
+                                if (!styled)
+                                    Modifier.testTag("live-style-preview").semantics {
+                                        contentDescription = "Live Original preview"
+                                    }
+                                else Modifier,
                             ),
-                        alpha = .28f,
-                    )
-                }
-                if (grid && ready)
+                )
+                if (styled) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
+                else
                     Canvas(Modifier.fillMaxSize()) {
+                        val w = minOf(size.width, size.height * aspect)
+                        val h = w / aspect
+                        val x = (size.width - w) / 2
+                        val y = (size.height - h) / 2
+                        val shade = Color.Black.copy(alpha = .55f)
+                        drawRect(
+                            shade,
+                            Offset.Zero,
+                            androidx.compose.ui.geometry.Size(size.width, y),
+                        )
+                        drawRect(
+                            shade,
+                            Offset(0f, y + h),
+                            androidx.compose.ui.geometry.Size(size.width, y),
+                        )
+                        drawRect(shade, Offset(0f, y), androidx.compose.ui.geometry.Size(x, h))
+                        drawRect(shade, Offset(x + w, y), androidx.compose.ui.geometry.Size(x, h))
+                    }
+                val frame = liveFrame
+                if (styled && frame != null && frame.request.front == front)
+                    Image(
+                        frame.bitmap.asImageBitmap(),
+                        "Live ${frame.request.options.look.label} preview",
+                        Modifier.fillMaxSize().testTag("live-style-preview"),
+                        contentScale = ContentScale.Fit,
+                    )
+                if (!ready || (styled && frame == null && !liveError))
+                    CircularProgressIndicator(
+                        Modifier.size(24.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                if (styled && liveError)
+                    Text(
+                        "Live style preview unavailable. Your saved photo still uses this camera.",
+                        Modifier.align(Alignment.Center)
+                            .padding(32.dp)
+                            .background(Ink)
+                            .padding(12.dp),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                if (grid)
+                    Canvas(Modifier.aspectRatio(aspect)) {
                         for (index in 1..2) {
                             drawLine(
-                                Color.White.copy(alpha = .35f),
+                                Color.White.copy(alpha = .4f),
                                 Offset(size.width * index / 3, 0f),
                                 Offset(size.width * index / 3, size.height),
                                 strokeWidth = 1f,
                             )
                             drawLine(
-                                Color.White.copy(alpha = .35f),
+                                Color.White.copy(alpha = .4f),
                                 Offset(0f, size.height * index / 3),
                                 Offset(size.width, size.height * index / 3),
                                 strokeWidth = 1f,
                             )
                         }
                     }
-                if (!capturing)
-                    Row(
-                        Modifier.align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .padding(8.dp)
-                            .background(Color.Black.copy(alpha = .35f), RoundedCornerShape(16.dp)),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = { flash = !flash },
-                            enabled =
-                                ready && !blocked && controller.cameraInfo?.hasFlashUnit() == true,
-                        ) {
-                            Icon(
-                                if (flash) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
-                                if (flash) "Turn flash off" else "Turn flash on",
-                                tint =
-                                    if (flash) Color(0xFFF7D29A)
-                                    else
-                                        Color.White.copy(
-                                            alpha =
-                                                if (
-                                                    ready &&
-                                                        controller.cameraInfo?.hasFlashUnit() ==
-                                                            true
-                                                )
-                                                    1f
-                                                else .4f,
-                                        ),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        TextButton(
-                            onClick = {
-                                timer =
-                                    when (timer) {
-                                        0 -> 3
-                                        3 -> 10
-                                        else -> 0
-                                    }
-                            },
-                            enabled = !blocked && mode != CaptureMode.Booth,
-                            contentPadding = PaddingValues(horizontal = 7.dp),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Timer,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = Color.White,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                if (mode == CaptureMode.Booth) "3s"
-                                else if (timer == 0) "Off" else "${timer}s",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        TextButton(
-                            onClick = { onOptions(options.copy(timestamp = !options.timestamp)) },
-                            enabled = !blocked && onCancelRetake == null,
-                            contentPadding = PaddingValues(horizontal = 7.dp),
-                        ) {
-                            Icon(
-                                Icons.Outlined.CalendarMonth,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = if (options.timestamp) Color(0xFFF7D29A) else Color.White,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Date", color = Color.White, fontSize = 12.sp)
-                        }
-                        TextButton(
-                            onClick = {
-                                val next =
-                                    PhotoRatio.entries[
-                                            (options.ratio.ordinal + 1) % PhotoRatio.entries.size]
-                                if (next.ratio != aspect) ready = false
-                                onOptions(options.copy(ratio = next, frame = PhotoFrame.None))
-                            },
-                            enabled =
-                                !blocked && !sequence && pending == null && onCancelRetake == null,
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) {
-                            Text(
-                                if (sequence) "4 shots"
-                                else if (options.frame == PhotoFrame.Instant) "1:1"
-                                else options.ratio.label,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        IconButton(onClick = { grid = !grid }, enabled = !blocked) {
-                            Icon(
-                                Icons.Outlined.GridOn,
-                                if (grid) "Hide framing grid" else "Show framing grid",
-                                tint = Color.White.copy(alpha = if (grid) 1f else .65f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                if (ready && !capturing) {
-                    Column(
-                        Modifier.align(Alignment.BottomStart)
-                            .padding(12.dp)
-                            .background(Color.Black.copy(alpha = .4f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            options.look.label,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        if (pending != null)
-                            Text(
-                                "First shot ready",
-                                color = Color(0xFFFFD4DF),
-                                fontSize = 11.sp,
-                                modifier = Modifier.testTag("first-exposure-ready"),
-                            )
-                        else
-                            Text(
-                                "${options.look.family.label} · ${(options.strength*100).roundToInt()}%",
-                                color = Color.White.copy(alpha = .75f),
-                                fontSize = 10.sp,
-                            )
-                    }
-                    if (pending != null)
-                        IconButton(
-                            onClick = { discardExposure() },
-                            modifier =
-                                Modifier.align(Alignment.CenterEnd)
-                                    .padding(10.dp)
-                                    .background(Color.Black.copy(alpha = .45f), CircleShape)
-                                    .testTag("double-reset"),
-                        ) {
-                            Icon(
-                                Icons.Outlined.RestartAlt,
-                                "Restart double exposure",
-                                tint = Color.White,
-                            )
-                        }
+            } else
+                Column(
+                    Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        cameraError ?: "Allow camera access to take photos, or import a photo.",
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
                     TextButton(
                         onClick = {
-                            val target =
-                                if (zoom == 1f)
-                                    min(2f, controller.zoomState.value?.maxZoomRatio ?: 1f)
-                                else 1f
-                            val future = controller.setZoomRatio(target)
-                            future.addListener(
-                                {
-                                    try {
-                                        future.get()
-                                        zoom = target
-                                    } catch (_: Exception) {
-                                        onMessage("Zoom is unavailable on this camera.")
-                                    }
-                                },
-                                executor,
-                            )
+                            if (granted) retry++ else permission.launch(Manifest.permission.CAMERA)
                         },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                containerColor = Color.Black.copy(alpha = .4f),
-                                contentColor = Color.White,
-                            ),
                     ) {
-                        Text(if (zoom == 1f) "1×" else "${zoom.toInt()}×", fontSize = 12.sp)
+                        Text(if (granted) "Retry" else "Enable camera", color = Color.White)
                     }
+                    if (!granted)
+                        TextButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}"),
+                                    ),
+                                )
+                            },
+                        ) {
+                            Text("Open settings", color = Color.White)
+                        }
                 }
-                if (exposing) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = .6f)))
-                if (countdown > 0)
-                    Text(
-                        "$countdown",
-                        Modifier.align(Alignment.Center).testTag("countdown"),
-                        color = Color.White,
-                        fontSize = 88.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                if (capturing && sequence)
-                    Text(
-                        if (mode == CaptureMode.Burst) "Frame $shot of 4" else "Photo $shot of 4",
-                        Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-            }
-        }
-        if (onCancelRetake == null) {
-            LookDock(options, renderer, lastSource, favorites, !blocked, onOptions, onFavorite)
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onCancelRetake != null)
+                    ViewfinderButton(
+                        "Cancel retake",
+                        Icons.Outlined.Close,
+                        !blocked,
+                        onCancelRetake,
+                    )
+                else
+                    ViewfinderButton(
+                        if (flash) "Turn flash off" else "Turn flash on",
+                        if (flash) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                        ready && !blocked && controller.cameraInfo?.hasFlashUnit() == true,
+                        { flash = !flash },
+                    )
+                Spacer(Modifier.weight(1f))
+                if (onCancelRetake == null)
+                    TextButton(
+                        onClick = ::reset,
+                        enabled = !blocked,
+                        modifier =
+                            Modifier.background(Color.Black.copy(alpha = .4f), CircleShape)
+                                .testTag("reset-camera"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset")
+                    }
+                Spacer(Modifier.width(6.dp))
+                ViewfinderButton(
+                    "Camera tools",
+                    Icons.Outlined.Tune,
+                    !blocked,
+                    { tools = true },
+                    "camera-tools",
+                )
+            }
+            if (!capturing && onCancelRetake == null) {
+                FilledTonalButton(
+                    onClick = { styles = true },
+                    enabled = !busy,
+                    modifier =
+                        Modifier.align(Alignment.BottomStart)
+                            .padding(12.dp)
+                            .testTag("browse-looks"),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.Black.copy(alpha = .55f),
+                            contentColor = Color.White,
+                        ),
+                ) {
+                    Icon(Icons.Outlined.CameraAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(options.look.label)
+                    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
+                }
+            }
+            if (ready && !blocked)
+                TextButton(
+                    onClick = {
+                        changeZoom(
+                            if (zoom > 1f) 1f
+                            else minOf(2f, controller.zoomState.value?.maxZoomRatio ?: 1f),
+                        )
+                    },
+                    modifier =
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                            .background(Color.Black.copy(alpha = .45f), CircleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                ) {
+                    Text(if (zoom == 1f) "1×" else "2×")
+                }
+            if (countdown > 0)
+                Text(
+                    "$countdown",
+                    Modifier.testTag("countdown"),
+                    color = Color.White,
+                    fontSize = 88.sp,
+                )
+            if (capturing && sequence)
+                Text(
+                    "Photo $shot of 4",
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                    color = Color.White,
+                )
+        }
+        if (onCancelRetake == null)
+            Row(
+                Modifier.align(Alignment.CenterHorizontally).height(36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 CaptureMode.entries.forEach { value ->
-                    Box(
-                        Modifier.weight(1f)
-                            .heightIn(min = 40.dp)
-                            .clip(CircleShape)
-                            .background(if (mode == value) Cherry else Color.Transparent)
-                            .clickable(enabled = !blocked) {
-                                if (mode != value) {
-                                    if (aspectFor(value) != aspect) ready = false
-                                    discardExposure()
-                                    onMode(value)
-                                }
-                            }
+                    Text(
+                        value.label,
+                        Modifier.clip(CircleShape)
+                            .clickable(enabled = !blocked) { onMode(value) }
                             .testTag("mode-${value.name}")
-                            .semantics { selected = mode == value },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            value.label,
-                            Modifier.padding(horizontal = 7.dp, vertical = 8.dp),
-                            color = if (mode == value) Color.White else Muted,
-                            fontSize = 13.sp,
-                            fontWeight =
-                                if (mode == value) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                    }
+                            .semantics { selected = mode == value }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = if (mode == value) Cherry else Muted,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
-            Text(
-                if (mode == CaptureMode.Double && pending != null)
-                    "Reframe, then take your second exposure"
-                else mode.description,
-                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
-            )
-        }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().height(94.dp).padding(horizontal = 30.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onCancelRetake != null) Spacer(Modifier.width(48.dp))
-            else if (onLastPhoto != null)
-                Column(
-                    Modifier.width(56.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = !blocked, onClick = onLastPhoto)
-                        .semantics { contentDescription = "Last edit" },
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            if (onCancelRetake != null) Spacer(Modifier.size(48.dp))
+            else if (lastSource != null && onLastPhoto != null)
+                IconButton(
+                    onClick = onLastPhoto,
+                    enabled = !blocked,
+                    modifier = Modifier.size(48.dp).testTag("last-photo"),
                 ) {
                     SourceThumbnail(
                         lastSource,
                         renderer,
-                        Modifier.size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, Rim, RoundedCornerShape(10.dp)),
-                    )
-                    Text(
-                        "Last edit",
-                        fontSize = 10.sp,
-                        color = Muted,
-                        modifier = Modifier.padding(top = 2.dp),
+                        Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
                     )
                 }
             else
-                FilledTonalIconButton(onClick = onImport, enabled = !blocked) {
-                    Icon(Icons.Outlined.PhotoLibrary, "Import a photo")
+                IconButton(
+                    onClick = onImport,
+                    enabled = !blocked,
+                    modifier = Modifier.testTag("import-photo"),
+                ) {
+                    Icon(Icons.Outlined.PhotoLibrary, "Import a photo", tint = Cherry)
                 }
-            Box(
-                Modifier.size(82.dp)
-                    .border(2.dp, Cherry.copy(alpha = .5f), CircleShape)
-                    .padding(6.dp),
-            ) {
+            Box(Modifier.size(76.dp).border(2.dp, Cherry, CircleShape).padding(6.dp)) {
                 FilledIconButton(
                     onClick = { if (capturing) captureJob?.cancel() else shoot() },
                     enabled = ready && !busy,
                     modifier =
                         Modifier.fillMaxSize()
                             .testTag(if (capturing) "cancel-capture" else "shutter"),
-                    shape = CircleShape,
                     colors =
                         IconButtonDefaults.filledIconButtonColors(
                             containerColor = Cherry,
@@ -686,35 +520,108 @@ fun CameraScreen(
                         ),
                 ) {
                     Icon(
-                        if (capturing) Icons.Outlined.Close
-                        else if (mode == CaptureMode.Double && onCancelRetake == null)
-                            Icons.Outlined.Layers
-                        else if (sequence) Icons.Outlined.PhotoLibrary
-                        else Icons.Outlined.CameraAlt,
-                        if (capturing) "Cancel capture"
-                        else if (mode == CaptureMode.Double && onCancelRetake == null)
-                            if (pending == null) "Take first exposure" else "Take second exposure"
-                        else if (sequence) "Start ${mode.label.lowercase()}" else "Take photo",
+                        if (capturing) Icons.Outlined.Close else Icons.Outlined.CameraAlt,
+                        if (capturing) "Cancel capture" else "Take photo",
                         Modifier.size(29.dp),
                     )
                 }
             }
-            FilledTonalIconButton(onClick = { front = !front }, enabled = granted && !blocked) {
-                Icon(Icons.Outlined.Cameraswitch, "Switch camera")
+            IconButton(onClick = { front = !front }, enabled = granted && !blocked) {
+                Icon(Icons.Outlined.Cameraswitch, "Switch camera", tint = Cherry)
             }
         }
     }
-    if (about)
-        AlertDialog(
-            onDismissRequest = { about = false },
-            title = { Text("Your little camera collection") },
-            text = {
-                Text(
-                    "${Look.entries.size} looks, four shooting modes, and plenty of ways to make a memory.\n\nBooth gives you three seconds for each pose. Burst takes four quick shots. Double exposure lets you reframe between two photos.\n\nThe camera shows the color look. Texture, glow, and light leaks appear in the finished photo. Everything is processed on your phone.\n\nFlashstrip ${BuildConfig.VERSION_NAME}",
-                )
-            },
-            confirmButton = { TextButton(onClick = { about = false }) { Text("Let's shoot") } },
+    if (styles)
+        CameraStyleSheet(
+            options.look,
+            renderer,
+            lastSource,
+            { onOptions(options.copy(look = it, strength = 1f)) },
+            { styles = false },
         )
+    if (tools)
+        ModalBottomSheet(onDismissRequest = { tools = false }, containerColor = Paper) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
+            ) {
+                Text(
+                    "Camera tools",
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    if (sequence) "Booth counts down three seconds for each photo." else "Timer",
+                    Modifier.padding(20.dp),
+                    color = Muted,
+                )
+                if (!sequence)
+                    ChoiceStrip(
+                        listOf(TimerChoice.Off, TimerChoice.Three, TimerChoice.Ten),
+                        TimerChoice.entries.first { it.seconds == timer },
+                        { it.label },
+                        true,
+                        "timer",
+                    ) {
+                        timer = it.seconds
+                    }
+                if (!sequence && onCancelRetake == null) {
+                    Text("Photo shape", Modifier.padding(20.dp), color = Muted)
+                    ChoiceStrip(PhotoRatio.entries, options.ratio, { it.label }, true, "ratio") {
+                        onOptions(options.copy(ratio = it, frame = PhotoFrame.None))
+                    }
+                }
+                Row(
+                    Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Framing grid", Modifier.weight(1f))
+                    Switch(checked = grid, onCheckedChange = { grid = it })
+                }
+                if (onCancelRetake == null)
+                    TextButton(
+                        onClick = {
+                            tools = false
+                            onImport()
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import a photo")
+                    }
+                Text(
+                    "${BuildConfig.VERSION_NAME}",
+                    Modifier.padding(horizontal = 20.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        }
+}
+
+private enum class TimerChoice(val label: String, val seconds: Int) {
+    Off("Off", 0),
+    Three("3 seconds", 3),
+    Ten("10 seconds", 10),
+}
+
+@Composable
+private fun ViewfinderButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    tag: String = label,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.background(Color.Black.copy(alpha = .4f), CircleShape).testTag(tag),
+    ) {
+        Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else .4f))
+    }
 }
 
 private suspend fun LifecycleCameraController.capture(

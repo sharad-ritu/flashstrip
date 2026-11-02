@@ -17,8 +17,7 @@ data class Composition(val width: Int, val height: Int, val frames: List<PhotoRe
 fun compositionFor(draft: Draft, edge: Int): Composition =
     when (draft.photos) {
         is PhotoSequence -> boothComposition(draft.options.layout, edge)
-        is SinglePhoto,
-        is DoubleExposure -> photoComposition(edge, draft.options.ratio, draft.options.frame)
+        is SinglePhoto -> photoComposition(edge, draft.options.ratio, draft.options.frame)
     }
 
 fun photoComposition(

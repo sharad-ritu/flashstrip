@@ -55,7 +55,6 @@ private sealed interface PreviewState {
 private enum class EditTab {
     Looks,
     Adjust,
-    Blend,
     Frame,
     Finish,
 }
@@ -65,8 +64,6 @@ fun ReviewScreen(
     draft: Draft,
     renderer: PhotoRenderer,
     busy: Boolean,
-    favorites: Set<Look>,
-    onFavorite: (Look) -> Unit,
     onOptions: (EditOptions) -> Unit,
     onBack: () -> Unit,
     onRetake: (Pose) -> Unit,
@@ -74,14 +71,14 @@ fun ReviewScreen(
     onShare: () -> Unit,
 ) {
     val sequence = draft.photos is PhotoSequence
-    val double = draft.photos is DoubleExposure
     val focus = LocalFocusManager.current
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var original by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(EditTab.Looks) }
-    val tabs = if (double) EditTab.entries else EditTab.entries.filter { it != EditTab.Blend }
+    val tabs = EditTab.entries
+    var styles by remember { mutableStateOf(false) }
     val options = draft.options
     val preview by
         produceState<PreviewState>(PreviewState.Rendering(null), draft, original, retry) {
@@ -103,7 +100,6 @@ fun ReviewScreen(
                                         look = Look.Original,
                                         strength = 1f,
                                         leak = LightLeak.None,
-                                        timestamp = false,
                                     ),
                             )
                         else draft
@@ -135,13 +131,7 @@ fun ReviewScreen(
             IconButton(onClick = onBack, enabled = !busy) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to camera")
             }
-            val title =
-                when (val photos = draft.photos) {
-                    is SinglePhoto -> "Your photo"
-                    is DoubleExposure -> "Double exposure"
-                    is PhotoSequence ->
-                        if (photos.kind == SequenceKind.Burst) "Your burst" else "Your photo booth"
-                }
+            val title = if (sequence) "Your photo booth" else "Your photo"
             Text(
                 title,
                 Modifier.weight(1f),
@@ -149,6 +139,17 @@ fun ReviewScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            IconButton(
+                onClick = {
+                    update(EditOptions())
+                    tab = EditTab.Looks
+                    focus.clearFocus()
+                },
+                enabled = !busy,
+                modifier = Modifier.testTag("reset-edits"),
+            ) {
+                Icon(Icons.Outlined.RestartAlt, "Reset edits")
+            }
             TextButton(
                 onClick = { original = !original },
                 enabled = !busy,
@@ -232,21 +233,39 @@ fun ReviewScreen(
         }
         key(tab) {
             LazyColumn(
-                Modifier.weight(if (keyboard) 1f else .72f).fillMaxWidth().testTag("edit-panel"),
+                Modifier.weight(if (keyboard) 1f else .5f).fillMaxWidth().testTag("edit-panel"),
                 contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 when (tab) {
                     EditTab.Looks -> {
                         item {
-                            LookDock(
-                                options,
-                                renderer,
-                                draft.photos.sources.first(),
-                                favorites,
-                                !busy,
-                                ::update,
-                                onFavorite,
-                            )
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        options.look.label,
+                                        Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    TextButton(
+                                        onClick = { styles = true },
+                                        enabled = !busy,
+                                        modifier = Modifier.testTag("browse-looks"),
+                                    ) {
+                                        Text("Change camera")
+                                    }
+                                }
+                                Text(
+                                    options.look.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Muted,
+                                )
+                            }
                         }
                         item {
                             StrengthControl("Filter strength", options.strength, !busy) {
@@ -280,25 +299,6 @@ fun ReviewScreen(
                                 "leak",
                             ) {
                                 update(options.copy(leak = it))
-                            }
-                        }
-                    }
-                    EditTab.Blend -> {
-                        item { PanelLabel("Blend the two exposures") }
-                        item {
-                            ChoiceStrip(
-                                ExposureBlend.entries,
-                                options.blend,
-                                { it.label },
-                                !busy,
-                                "blend",
-                            ) {
-                                update(options.copy(blend = it))
-                            }
-                        }
-                        item {
-                            StrengthControl("Second exposure", options.exposureBalance, !busy) {
-                                update(options.copy(exposureBalance = it))
                             }
                         }
                     }
@@ -459,11 +459,6 @@ fun ReviewScreen(
                                             .testTag("caption"),
                                 )
                             }
-                        item {
-                            ToggleRow("Date stamp", options.timestamp, !busy) {
-                                update(options.copy(timestamp = it))
-                            }
-                        }
                         item { PanelLabel("Export size") }
                         item {
                             ChoiceStrip(
@@ -523,6 +518,14 @@ fun ReviewScreen(
             }
         }
     }
+    if (styles)
+        CameraStyleSheet(
+            options.look,
+            renderer,
+            draft.photos.sources.first(),
+            { update(options.copy(look = it, strength = 1f)) },
+            { styles = false },
+        )
     if (zoom && bitmap != null) ZoomPhoto(bitmap) { zoom = false }
 }
 

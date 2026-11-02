@@ -1,37 +1,45 @@
 # Flashstrip
 
-A native Android camera for retro photos, photo booths, bursts, and double exposures. Built with Kotlin, Jetpack Compose, and CameraX. All image processing stays on the device; the app needs no account, server, or AI service.
+A native Android camera for camera-style photos and four-shot photo booths. Built with Kotlin, Jetpack Compose, and CameraX. Processing stays on the device; no account, server, or AI service is needed.
 
-## Try the app
+## Take a photo
 
-The soft pink and cherry camera has four shooting modes:
+The viewfinder takes most of the screen. Choose **Photo** or **Booth**, tap the camera-name button to choose a style, then use the shutter. Booth counts down three seconds before each of four shots. **Tools** contains the timer, photo shape, framing grid, and photo import. Flash and **Reset** sit over the viewfinder.
 
-- **Photo:** one shot with a timer, framing grid, zoom, flash, and four photo shapes.
-- **Booth:** four poses, with three seconds before each shot.
-- **Burst:** four quick shots that become a strip or collage.
-- **Double:** take a first exposure, use its faint overlay to reframe, then take the second. Adjust the blend in review.
+Choose from eight cameras:
 
-Browse **25 looks** across Digital, Film, Dream, and Mono. The catalog includes rendered sample images, search, favorites, and shuffle. Import existing photos with Android's photo picker.
+- **Original:** clean detail without a camera treatment.
+- **Digicam:** an early digital detail ceiling, crunchy JPEG compression, cool color, and sensor noise.
+- **Old phone:** much lower resolution, a limited palette, and heavy JPEG artifacts.
+- **Disposable:** warm film response, grain, soft corners, highlight bloom, and dark edges.
+- **Instant:** soft focus, faded blacks, and creamy whites.
+- **Toy camera:** saturated color, a sharper center, blurred corners, and color fringes.
+- **Camcorder:** color bleed, tracking displacement, and scanlines.
+- **Black & white:** neutral film grain and a dense contrast curve.
 
-In review, adjust filter strength, grain, vignette, and amber, rose, or prism light leaks. Add print or instant frames, or turn a booth or burst into a vertical strip, 2×2 grid, horizontal film strip, or postcard. Choose from eight paper colors, add a caption and date stamp, or retake an individual booth frame. Tap the image to enlarge it and pinch to zoom.
+These are creative camera simulations, not calibrated reproductions of specific hardware. Original uses the native camera preview. Other cameras use the same processing in live preview, style samples, review, and export. Styled live frames are capped at 640 pixels and eight frames per second to limit processing on entry-level phones. Export resolution is independent of that preview limit.
 
-**Save** writes a PNG to Pictures/Flashstrip. **Share** opens Android's share sheet. Choose a 1,600- or 2,400-pixel long edge. CameraX still capture and device processing determine burst timing; it is not a video-speed burst.
+## Edit and reset
 
-The camera previews the color transformation. Texture, soft focus, glow, pixelation, and light leaks appear in review and export. The same renderer produces both. Original files stay unchanged. Double exposure currently layers two new camera shots.
+In review, change the camera or its strength, adjust grain and vignette, and add optional light leaks. Choose a print or instant frame, or turn a booth into a vertical strip, grid, film strip, or postcard. Retake an individual booth photo without replacing the other three. Tap the photo to enlarge it.
 
-## Build and install
+**Reset** on the camera restores Original, the tall Full photo shape, normal strength, standard export, and no frame or leak. It turns off the timer, flash, and grid, returns zoom to 1×, and selects Photo. It retains the front/back lens you are using. **Reset edits** in review clears the treatment, frames, and caption while keeping the source photo or booth shots.
 
-Use Java 17, Android SDK platform 36, and Android SDK build tools. Android Studio can open this repository directly. The Gradle wrapper downloads Gradle 8.13 automatically.
+There are no date stamps, automatic watermarks, Burst mode, or Double Exposure mode. Blank captions leave blank paper. Only captions you enter appear on prints.
 
-For command-line builds, set `ANDROID_HOME` to your Android SDK directory or create an ignored `local.properties` file containing `sdk.dir=/path/to/Android/Sdk`.
+**Save** writes a PNG to Pictures/Flashstrip. **Share** opens Android's share sheet. Standard exports have a 1,600-pixel long edge; Large exports have a 2,400-pixel long edge. Original files stay unchanged. The last-photo shortcut retains the current draft while the app process survives.
+
+## Build the APK
+
+Use Java 17, Android SDK platform 36, and Android SDK build tools. Android Studio can open the repository directly. The wrapper downloads Gradle 8.13.
+
+Set `ANDROID_HOME` to your Android SDK directory or create an ignored `local.properties` containing `sdk.dir=/path/to/Android/Sdk`.
 
 ```sh
 ./gradlew assemblePreview
-adb devices
-adb -s YOUR_DEVICE_SERIAL install -r app/build/outputs/apk/preview/app-preview.apk
 ```
 
-The preview APK enables code and resource shrinking for a smaller app. It uses the local debug signing key, so it can update an existing development installation built on the same machine. It supports Android 7.0 and newer. This is a development build, not a Play Store release.
+The optimized development APK is at `app/build/outputs/apk/preview/app-preview.apk`. It supports Android 7.0 and newer, uses code and resource shrinking, and is signed with the local debug key. A matching signing key allows an update over a previous development installation. Store distribution requires release signing.
 
 Use `./gradlew assembleDebug` for a debuggable APK at `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -39,30 +47,26 @@ Use `./gradlew assembleDebug` for a debuggable APK at `app/build/outputs/apk/deb
 
 ```sh
 scripts/format-kotlin.sh --dry-run --set-exit-if-changed
-./gradlew testDebugUnitTest lintDebug assembleDebug assemblePreview
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-The formatter script downloads ktfmt 0.65 into the ignored `.tools` directory. Run it without arguments to format Kotlin source and Gradle scripts.
-
-To test capture and export on an emulator, start one with camera support, find its serial with `adb devices`, then run:
+For an explicitly requested emulator test run:
 
 ```sh
 scripts/check-emulator.sh emulator-5554
 ```
 
-The script refuses physical phones. It builds and installs the app and test APK, grants camera permission, and runs the Android tests. Tests cover rendered pixels, effect intensity, blends, layouts, source preservation, EXIF orientation, gallery and share files, capture, booth cancellation, retakes, burst, and double exposure. Test photos remain in the emulator gallery. The report is at `artifacts/android-instrumentation.txt`.
+The formatter downloads ktfmt 0.65 into the ignored `.tools` directory. Run it without arguments to format Kotlin source and Gradle scripts. The emulator script refuses physical phones. It builds and installs the debug app and test APK on the selected emulator, then checks capture, retakes, reset, viewfinder size, camera effects, exported pixels, captions, blank frames, gallery files, and share permissions.
 
 ## Project structure
 
-- `CameraScreen.kt` owns capture controls and the CameraX preview.
-- `ReviewScreen.kt` owns editing and preview controls. `FlashstripViewModel.kt` keeps drafts and retakes across activity recreation.
-- `LookPicker.kt` provides the catalog, search, favorites, and sample thumbnails. `Looks.kt` defines the effects.
-- `Composition.kt` computes crops and layouts. `PhotoRenderer.kt` draws finished images. `SampleScene.kt` draws the catalog's fallback illustration.
-- `PhotoStorage.kt` imports photos, saves through MediaStore, and shares through FileProvider.
-- [Visual direction](docs/design.md) records the selected palette and layout.
-- [First-version decisions](docs/first-version.md) preserve the initial scope.
-- [System setup](docs/system-setup.md) records the development setup.
-- [Verification](docs/verification.md) records checks and remaining device testing.
-- [Original concept](docs/original-spec.md) preserves the starting specification.
+- `CameraScreen.kt` owns the camera layout, controls, and capture flow.
+- `LiveCameraPreview.kt` connects CameraX analysis to the shared image processor.
+- `CameraEffects.kt` implements detail, compression, tone response, lens effects, and texture. `Looks.kt` defines the eight camera signatures.
+- `LookPicker.kt` shows the camera sheet. `SampleScene.kt` draws its fallback illustration.
+- `ReviewScreen.kt` owns editing. `FlashstripViewModel.kt` retains the current draft and retakes across activity recreation.
+- `Composition.kt` computes crops and layouts. `PhotoRenderer.kt` composes previews and final images. `PhotoStorage.kt` imports, saves through MediaStore, and shares through FileProvider.
+
+See [visual direction](docs/design.md), [verification](docs/verification.md), [system setup](docs/system-setup.md), and the [archived first-version decisions](docs/first-version.md). The [original concept](docs/original-spec.md) preserves the starting specification.
 
 The bundled Outfit typeface uses the [SIL Open Font License](docs/Outfit-OFL.txt).

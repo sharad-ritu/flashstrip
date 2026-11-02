@@ -40,7 +40,13 @@ class PhotoRendererTest {
             val colors =
                 Look.entries.associateWith { look ->
                     val bitmap =
-                        renderer.render(Draft(SinglePhoto(source), EditOptions(look = look)), 240)
+                        renderer.render(
+                            Draft(
+                                SinglePhoto(source),
+                                EditOptions(look = look, ratio = PhotoRatio.Portrait),
+                            ),
+                            240,
+                        )
                     try {
                         assertEquals(180, bitmap.width)
                         assertEquals(240, bitmap.height)
@@ -50,7 +56,7 @@ class PhotoRendererTest {
                     }
                 }
             assertNotEquals(colors.getValue(Look.Original), colors.getValue(Look.Digicam))
-            assertNotEquals(colors.getValue(Look.Digicam), colors.getValue(Look.WarmFilm))
+            assertNotEquals(colors.getValue(Look.Digicam), colors.getValue(Look.Disposable))
             val mono = colors.getValue(Look.Monochrome)
             assertEquals(Color.red(mono), Color.green(mono))
             assertEquals(Color.green(mono), Color.blue(mono))
@@ -102,23 +108,36 @@ class PhotoRendererTest {
     }
 
     @Test
-    fun overlaysAppearInFinishedImageAndOriginalBytesStayUnchanged() {
+    fun captionsAreOptionalAndEmptyFramesHaveNoWatermark() {
         val source = photo(Color.GRAY)
         try {
-            val original = source.readBytes()
-            val session = SinglePhoto(source, 1793491200000L)
-            val plain = renderer.render(Draft(session, EditOptions()), 600)
-            val stamped = renderer.render(Draft(session, EditOptions(timestamp = true)), 600)
-            val booth = PhotoSequence(source, source, source, source)
-            val caption =
-                renderer.render(Draft(booth, EditOptions(caption = "Saturday together")), 600)
-            val noCaption = renderer.render(Draft(booth, EditOptions()), 600)
-            try {
-                assertFalse(plain.sameAs(stamped))
-                assertFalse(caption.sameAs(noCaption))
-                assertArrayEquals(original, source.readBytes())
-            } finally {
-                listOf(plain, stamped, caption, noCaption).forEach { it.recycle() }
+            val session = PhotoSequence(source, source, source, source)
+            BoothLayout.entries.forEach { layout ->
+                val plain = renderer.render(Draft(session, EditOptions(layout = layout)), 600)
+                val captioned =
+                    renderer.render(
+                        Draft(session, EditOptions(layout = layout, caption = "Our photos")),
+                        600,
+                    )
+                try {
+                    assertFalse(plain.sameAs(captioned))
+                    val composition = boothComposition(layout, 600)
+                    val footerTop = composition.frames.maxOf { it.bottom }.toInt() + 2
+                    val footerBottom =
+                        if (layout == BoothLayout.FilmStrip)
+                            (composition.height - composition.width * .04f).toInt()
+                        else composition.height
+                    for (y in footerTop until footerBottom) for (x in
+                        (plain.width * .15f).toInt() until
+                            (plain.width * .85f).toInt()) assertEquals(
+                        "Empty caption must leave blank paper",
+                        FrameTone.Pearl.argb,
+                        plain.getPixel(x, y),
+                    )
+                } finally {
+                    plain.recycle()
+                    captioned.recycle()
+                }
             }
         } finally {
             source.delete()
@@ -176,7 +195,7 @@ class PhotoRendererTest {
         val source = photo(Color.CYAN)
         val storage = PhotoStorage(context)
         val bitmap =
-            renderer.render(Draft(SinglePhoto(source), EditOptions(look = Look.WarmFilm)), 240)
+            renderer.render(Draft(SinglePhoto(source), EditOptions(look = Look.Disposable)), 240)
         try {
             val uri = storage.save(bitmap)
             try {
@@ -258,83 +277,18 @@ class PhotoRendererTest {
     fun catalogSamplesAreRenderedAndDistinct() {
         val samples = renderer.samples()
         try {
-            assertEquals(25, samples.size)
+            assertEquals(8, samples.size)
             val signatures =
                 samples.values.map { bitmap ->
-                    assertEquals(132, bitmap.width)
-                    assertEquals(166, bitmap.height)
+                    assertEquals(240, bitmap.width)
+                    assertEquals(300, bitmap.height)
                     val pixels = IntArray(bitmap.width * bitmap.height)
                     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                     pixels.contentHashCode()
                 }
-            assertEquals(25, signatures.toSet().size)
+            assertEquals(8, signatures.toSet().size)
         } finally {
             samples.values.forEach { it.recycle() }
-        }
-    }
-
-    @Test
-    fun doubleExposureBlendModesCombineTwoSourcesWithoutEditingThem() {
-        val first = photo(Color.RED)
-        val second = photo(Color.BLUE)
-        val firstBytes = first.readBytes()
-        val secondBytes = second.readBytes()
-        try {
-            val colors =
-                ExposureBlend.entries.associateWith { blend ->
-                    val bitmap =
-                        renderer.render(
-                            Draft(
-                                DoubleExposure(first, second),
-                                EditOptions(look = Look.Original, blend = blend),
-                            ),
-                            240,
-                        )
-                    try {
-                        bitmap.getPixel(90, 120)
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }
-            val soft = colors.getValue(ExposureBlend.Soft)
-            assertTrue(Color.red(soft) in 125..130 && Color.blue(soft) in 125..130)
-            val screen = colors.getValue(ExposureBlend.Screen)
-            assertEquals(255, Color.red(screen))
-            assertTrue(Color.blue(screen) in 125..130)
-            val multiply = colors.getValue(ExposureBlend.Multiply)
-            assertTrue(
-                "Multiply pixel: ${Integer.toHexString(multiply)}",
-                Color.red(multiply) in 125..130 && Color.blue(multiply) == 0,
-            )
-            ExposureBlend.entries.forEach { blend ->
-                val bitmap =
-                    renderer.render(
-                        Draft(
-                            DoubleExposure(first, second),
-                            EditOptions(
-                                look = Look.Original,
-                                blend = blend,
-                                exposureBalance = 0f,
-                                border = FrameTone.Ink,
-                            ),
-                        ),
-                        240,
-                    )
-                try {
-                    assertEquals(
-                        "Zero balance must preserve the first exposure",
-                        Color.RED,
-                        bitmap.getPixel(90, 120),
-                    )
-                } finally {
-                    bitmap.recycle()
-                }
-            }
-            assertArrayEquals(firstBytes, first.readBytes())
-            assertArrayEquals(secondBytes, second.readBytes())
-        } finally {
-            first.delete()
-            second.delete()
         }
     }
 
@@ -397,6 +351,111 @@ class PhotoRendererTest {
                 assertEquals(200, small.height)
             } finally {
                 small.recycle()
+            }
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun livePreviewAndExportUseIdenticalCameraTreatment() {
+        val source = File(context.cacheDir, "pipeline-${UUID.randomUUID()}.png")
+        val scene = SampleScene.draw()
+        source.outputStream().use { scene.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        try {
+            Look.entries.forEach { look ->
+                val options = EditOptions(look = look, ratio = PhotoRatio.Portrait)
+                val live = renderer.preview(scene, options, PhotoRatio.Portrait.ratio, 400)
+                val saved = renderer.render(Draft(SinglePhoto(source), options), 400)
+                try {
+                    assertTrue("Live/export mismatch for ${look.name}", live.sameAs(saved))
+                } finally {
+                    live.recycle()
+                    saved.recycle()
+                }
+            }
+        } finally {
+            scene.recycle()
+            source.delete()
+        }
+    }
+
+    @Test
+    fun oldDigitalCamerasLoseFineDetailAndToyLensSplitsColorEdges() {
+        val scene = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(scene)
+        canvas.drawColor(Color.BLACK)
+        val paint = Paint().apply { color = Color.WHITE }
+        for (x in 0 until 900 step 2) canvas.drawRect(x.toFloat(), 0f, x + 1f, 900f, paint)
+        fun transitions(look: Look): Int {
+            val image =
+                renderer.preview(
+                    scene,
+                    EditOptions(look = look, grainEnabled = false, vignetteEnabled = false),
+                    1f,
+                    900,
+                )
+            return try {
+                (1 until image.width).count { x ->
+                    kotlin.math.abs(
+                        Color.red(image.getPixel(x, 450)) - Color.red(image.getPixel(x - 1, 450)),
+                    ) > 40
+                }
+            } finally {
+                image.recycle()
+            }
+        }
+        try {
+            val original = transitions(Look.Original)
+            assertTrue(original > 850)
+            assertTrue("Old phone must lose fine detail", transitions(Look.OldPhone) < original / 3)
+            assertTrue(
+                "Digicam must have a lower detail ceiling",
+                transitions(Look.Digicam) < original * .9,
+            )
+            canvas.drawColor(Color.BLACK)
+            canvas.drawRect(300f, 0f, 600f, 900f, paint)
+            val toy =
+                renderer.preview(
+                    scene,
+                    EditOptions(
+                        look = Look.ToyCamera,
+                        grainEnabled = false,
+                        vignetteEnabled = false,
+                    ),
+                    1f,
+                    900,
+                )
+            try {
+                val fringes =
+                    (250..650).count { x ->
+                        val c = toy.getPixel(x, 450)
+                        kotlin.math.abs(Color.red(c) - Color.blue(c)) > 35
+                    }
+                assertTrue("Plastic lens should visibly split red/blue edges", fringes > 10)
+            } finally {
+                toy.recycle()
+            }
+        } finally {
+            scene.recycle()
+        }
+    }
+
+    @Test
+    fun instantPrintHasNoAutomaticText() {
+        val source = photo(Color.GRAY)
+        try {
+            val options = EditOptions(frame = PhotoFrame.Instant, border = FrameTone.Cherry)
+            val image = renderer.render(Draft(SinglePhoto(source), options), 500)
+            val frame = compositionFor(Draft(SinglePhoto(source), options), 500).frames.single()
+            try {
+                for (y in frame.bottom.toInt() + 2 until image.height) for (x in
+                    10 until image.width - 10) assertEquals(
+                    FrameTone.Cherry.argb,
+                    image.getPixel(x, y),
+                )
+            } finally {
+                image.recycle()
             }
         } finally {
             source.delete()

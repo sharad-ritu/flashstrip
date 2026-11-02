@@ -1,6 +1,6 @@
 # Flashstrip first version
 
-This document records the initial 0.1 scope. See the [README](../README.md) for the current 0.2 features and [visual direction](design.md) for the redesign.
+This document records the initial 0.1 scope. See the [README](../README.md) for the current 0.3 features and [visual direction](design.md) for the redesign.
 
 Flashstrip is an Android-first app for single retro photos and four-shot photo booths. This version uses native Kotlin, Jetpack Compose, and CameraX. The original concept is preserved in [original-spec.md](original-spec.md).
 

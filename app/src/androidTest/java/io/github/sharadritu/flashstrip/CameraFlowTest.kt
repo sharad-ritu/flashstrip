@@ -55,8 +55,7 @@ class CameraFlowTest {
         val before = savedCount()
         waitForEnabled("shutter")
         compose.onNodeWithTag("browse-looks").performClick()
-        compose.onNodeWithTag("search-looks").performTextInput("Warm film")
-        compose.onNodeWithTag("catalog-WarmFilm").performClick()
+        compose.onNodeWithTag("catalog-Disposable").performClick()
         compose.onNodeWithTag("shutter").performClick()
         waitForEnabled("save-photo")
         compose.onNodeWithText("Your photo").assertIsDisplayed()
@@ -90,7 +89,8 @@ class CameraFlowTest {
         waitForEnabled("save-photo")
         compose.onNodeWithTag("edit-Frame").performClick()
         compose.onNodeWithTag("layout-Grid").performScrollTo().performClick()
-        compose.onNodeWithTag("border-Pink").performScrollTo().performClick()
+        compose.onNodeWithTag("edit-panel").performScrollToNode(hasTestTag("border-Pink"))
+        compose.onNodeWithTag("border-Pink").performClick()
         compose.onNodeWithTag("edit-Finish").performClick()
         compose.onNodeWithTag("caption").performScrollTo().performTextInput("Saturday together")
         compose.onNodeWithTag("caption").performImeAction()
@@ -101,42 +101,56 @@ class CameraFlowTest {
     }
 
     @Test
-    fun burstAndGuidedDoubleExposureCanBeEditedAndSaved() {
-        val before = savedCount()
+    fun cameraIsLargeResetClearsEditsAndRemovedControlsAreAbsent() {
         waitForEnabled("shutter")
-        compose.onNodeWithTag("mode-Burst").performClick()
-        waitForEnabled("shutter")
-        compose.onNodeWithTag("shutter").performClick()
-        waitForEnabled("save-photo")
-        compose.onNodeWithText("Your burst").assertIsDisplayed()
-        compose.onNodeWithTag("edit-Frame").performClick()
-        compose.onNodeWithTag("layout-FilmStrip").performScrollTo().performClick()
-        waitForEnabled("save-photo")
-        compose.onNodeWithTag("save-photo").performClick()
-        compose.waitUntil(30000) { savedCount() == before + 1 }
-        waitForEnabled("save-photo")
-        compose.onNodeWithContentDescription("Back to camera").performClick()
-        waitForEnabled("shutter")
-        compose.onNodeWithTag("mode-Double").performClick()
-        waitForEnabled("shutter")
-        compose.onNodeWithTag("shutter").performClick()
-        compose.waitUntil(20000) {
-            compose.onAllNodesWithTag("first-exposure-ready").fetchSemanticsNodes().isNotEmpty()
+        val screen = compose.onNodeWithTag("camera-screen").fetchSemanticsNode().boundsInRoot
+        val viewfinder = compose.onNodeWithTag("viewfinder").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(
+            "Camera should fill at least 78% of the screen",
+            viewfinder.height / screen.height >= .78f,
+        )
+        compose.onNodeWithTag("mode-Burst").assertDoesNotExist()
+        compose.onNodeWithTag("mode-Double").assertDoesNotExist()
+        compose.onNodeWithText("Date").assertDoesNotExist()
+        compose.onNodeWithTag("browse-looks").performClick()
+        compose.onNodeWithTag("catalog-OldPhone").performScrollTo().performClick()
+        compose.waitUntil(30000) {
+            compose
+                .onAllNodesWithContentDescription("Live Old phone preview")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
-        waitForEnabled("shutter")
+        compose.onNodeWithTag("reset-camera").performClick()
+        compose.onNodeWithTag("mode-Photo").assertIsSelected()
+        compose.waitUntil(30000) {
+            compose
+                .onAllNodesWithContentDescription("Live Original preview")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         compose.onNodeWithTag("shutter").performClick()
         waitForEnabled("save-photo")
-        compose.onNodeWithText("Double exposure").assertIsDisplayed()
-        compose.onNodeWithTag("edit-Blend").performClick()
-        compose.onNodeWithTag("blend-Screen").performScrollTo().performClick()
         compose.onNodeWithTag("edit-Frame").performClick()
         compose.onNodeWithTag("frame-Instant").performScrollTo().performClick()
         compose.onNodeWithTag("edit-Finish").performClick()
-        compose.onNodeWithTag("caption").performScrollTo().performTextInput("Two moments together")
+        compose.onNodeWithTag("caption").performScrollTo().performTextInput("A caption to reset")
         compose.onNodeWithTag("caption").performImeAction()
+        compose.onNodeWithTag("reset-edits").performClick()
         waitForEnabled("save-photo")
-        compose.onNodeWithTag("save-photo").performClick()
-        compose.waitUntil(30000) { savedCount() == before + 2 }
-        waitForEnabled("save-photo")
+        compose.onNodeWithTag("edit-Frame").performClick()
+        compose.onNodeWithTag("frame-None").assertIsSelected()
+        compose.onNodeWithTag("edit-Finish").performClick()
+        compose.onNodeWithTag("caption").assertDoesNotExist()
+        compose.onNodeWithText("Date stamp").assertDoesNotExist()
+        compose.onNodeWithTag("edit-Looks").performClick()
+        compose.onNodeWithContentDescription("Filter strength").performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.SetProgress,
+        ) {
+            it(0f)
+        }
+        compose.onNodeWithText("0%").assertExists()
+        compose.onNodeWithTag("browse-looks").performClick()
+        compose.onNodeWithTag("catalog-Digicam").performClick()
+        compose.onNodeWithText("100%").assertExists()
     }
 }

@@ -8,10 +8,6 @@ import android.text.TextUtils
 import androidx.core.content.res.ResourcesCompat
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.Random
 import kotlin.math.*
 
 class PhotoRenderer(context: Context) {
@@ -25,31 +21,16 @@ class PhotoRenderer(context: Context) {
         try {
             val canvas = Canvas(result)
             canvas.drawColor(options.border.argb)
-            when (val photos = draft.photos) {
-                is DoubleExposure -> {
-                    val frame = composition.frames.single()
-                    val layered = blend(photos, frame, options)
-                    try {
-                        drawLook(canvas, layered, frame, options, 0)
-                    } finally {
-                        layered.recycle()
-                    }
+            draft.photos.sources.zip(composition.frames).forEachIndexed { index, (file, frame) ->
+                val bitmap = decodeForFrame(file, frame)
+                try {
+                    drawLook(canvas, bitmap, frame, options, index)
+                } finally {
+                    bitmap.recycle()
                 }
-                is SinglePhoto,
-                is PhotoSequence ->
-                    photos.sources.zip(composition.frames).forEachIndexed { index, (file, frame) ->
-                        val bitmap = decodeForFrame(file, frame)
-                        try {
-                            drawLook(canvas, bitmap, frame, options, index)
-                        } finally {
-                            bitmap.recycle()
-                        }
-                    }
             }
-            if (options.timestamp)
-                composition.frames.forEach { drawStamp(canvas, it, draft.photos.createdAt) }
             val hasCaption = draft.photos is PhotoSequence || options.frame == PhotoFrame.Instant
-            if (hasCaption) {
+            if (hasCaption && options.caption.isNotBlank()) {
                 val bottom = composition.frames.maxOf { it.bottom }
                 val area =
                     RectF(
@@ -58,7 +39,7 @@ class PhotoRenderer(context: Context) {
                         composition.width * .955f,
                         composition.height.toFloat(),
                     )
-                val text = options.caption.trim().ifEmpty { "Flashstrip" }
+                val text = options.caption.trim()
                 val fontSize =
                     composition.width *
                         when {
@@ -90,10 +71,10 @@ class PhotoRenderer(context: Context) {
         val output = linkedMapOf<Look, Bitmap>()
         try {
             Look.entries.forEach { look ->
-                val sample = Bitmap.createBitmap(132, 166, Bitmap.Config.ARGB_8888)
+                val sample = Bitmap.createBitmap(240, 300, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(sample)
                 canvas.drawColor(0xFFFFF9F5.toInt())
-                drawLook(canvas, source, PhotoRect(0f, 0f, 132f, 166f), EditOptions(look = look), 0)
+                drawLook(canvas, source, PhotoRect(0f, 0f, 240f, 300f), EditOptions(look = look), 0)
                 output[look] = sample
             }
             return output
@@ -197,62 +178,6 @@ class PhotoRenderer(context: Context) {
         return bitmap
     }
 
-    private fun blend(photos: DoubleExposure, frame: PhotoRect, options: EditOptions): Bitmap {
-        val bitmap =
-            Bitmap.createBitmap(
-                max(1, frame.width.roundToInt()),
-                max(1, frame.height.roundToInt()),
-                Bitmap.Config.ARGB_8888,
-            )
-        val canvas = Canvas(bitmap)
-        val area = PhotoRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
-        try {
-            photos.sources.forEachIndexed { index, file ->
-                val source = decodeForFrame(file, area)
-                try {
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                    if (index == 1 && options.blend == ExposureBlend.Multiply) {
-                        // PorterDuff MULTIPLY multiplies alpha too. Blend opaque images first,
-                        // then mix that result with the first exposure to keep the photo opaque.
-                        val multiplied = bitmap.copy(Bitmap.Config.ARGB_8888, true)
-                        try {
-                            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-                            drawRaw(Canvas(multiplied), source, area, paint)
-                            canvas.drawBitmap(
-                                multiplied,
-                                0f,
-                                0f,
-                                Paint().apply {
-                                    alpha = (options.exposureBalance * 255).roundToInt()
-                                },
-                            )
-                        } finally {
-                            multiplied.recycle()
-                        }
-                    } else {
-                        if (index == 1) {
-                            paint.alpha = (options.exposureBalance * 255).roundToInt()
-                            paint.xfermode =
-                                when (options.blend) {
-                                    ExposureBlend.Soft -> null
-                                    ExposureBlend.Screen ->
-                                        PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                                    ExposureBlend.Multiply -> null // Handled above at full opacity.
-                                }
-                        }
-                        drawRaw(canvas, source, area, paint)
-                    }
-                } finally {
-                    source.recycle()
-                }
-            }
-            return bitmap
-        } catch (error: Throwable) {
-            bitmap.recycle()
-            throw error
-        }
-    }
-
     private fun drawRaw(canvas: Canvas, bitmap: Bitmap, frame: PhotoRect, paint: Paint) {
         val crop = centerCrop(bitmap.width, bitmap.height, frame)
         val source =
@@ -270,6 +195,25 @@ class PhotoRenderer(context: Context) {
         )
     }
 
+    fun preview(source: Bitmap, options: EditOptions, ratio: Float, edge: Int = 640): Bitmap {
+        val width = if (ratio > 1f) edge else max(1, (edge * ratio).roundToInt())
+        val height = if (ratio > 1f) max(1, (edge / ratio).roundToInt()) else edge
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            drawLook(
+                Canvas(result),
+                source,
+                PhotoRect(0f, 0f, width.toFloat(), height.toFloat()),
+                options,
+                0,
+            )
+            return result
+        } catch (error: Throwable) {
+            result.recycle()
+            throw error
+        }
+    }
+
     private fun drawLook(
         canvas: Canvas,
         bitmap: Bitmap,
@@ -277,138 +221,31 @@ class PhotoRenderer(context: Context) {
         options: EditOptions,
         seed: Int,
     ) {
-        val look = options.look
-        val strength = options.strength
-        val target = RectF(frame.left, frame.top, frame.right, frame.bottom)
-        canvas.save()
-        canvas.clipRect(target)
-        val paint =
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(look.color.matrix(strength))
-            }
-        var pixelated: Bitmap? = null
+        val rendered =
+            CameraEffects.render(
+                bitmap,
+                max(1, frame.width.roundToInt()),
+                max(1, frame.height.roundToInt()),
+                options,
+                seed,
+            )
         try {
-            if (look.pixels && strength > 0f) {
-                val longest = max(bitmap.width, bitmap.height)
-                val edge = min(longest, (longest * (1 - strength) + 180 * strength).roundToInt())
-                val scale = edge.toFloat() / longest
-                pixelated =
-                    Bitmap.createScaledBitmap(
-                        bitmap,
-                        max(1, (bitmap.width * scale).roundToInt()),
-                        max(1, (bitmap.height * scale).roundToInt()),
-                        false,
-                    )
-                paint.isFilterBitmap = false
-            }
-            drawRaw(canvas, pixelated ?: bitmap, frame, paint)
-            if ((look.softness + look.glow) * strength > 0f) {
-                val blurred = soften(bitmap)
-                try {
-                    paint.isFilterBitmap = true
-                    paint.alpha = (look.softness * strength * .72f * 255).roundToInt()
-                    if (paint.alpha > 0) drawRaw(canvas, blurred, frame, paint)
-                    paint.alpha = (look.glow * strength * .48f * 255).roundToInt()
-                    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                    if (paint.alpha > 0) drawRaw(canvas, blurred, frame, paint)
-                } finally {
-                    blurred.recycle()
-                }
-            }
+            val target = RectF(frame.left, frame.top, frame.right, frame.bottom)
+            canvas.save()
+            canvas.clipRect(target)
+            canvas.drawBitmap(
+                rendered,
+                null,
+                target,
+                Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    isFilterBitmap = options.look != Look.OldPhone || options.strength == 0f
+                },
+            )
+            drawLeak(canvas, target, options.leak)
+            canvas.restore()
         } finally {
-            pixelated?.let { if (it !== bitmap) it.recycle() }
+            rendered.recycle()
         }
-        if (options.grainEnabled && look.grain * strength > 0) {
-            val random = Random(seed + 42L)
-            val grain = Paint()
-            val count =
-                (frame.width * frame.height / 48 * look.grain * strength)
-                    .toInt()
-                    .coerceAtMost(14000)
-            repeat(count) {
-                val alpha = (14 + random.nextInt(23))
-                grain.color =
-                    if (random.nextBoolean()) Color.argb(alpha, 255, 255, 255)
-                    else Color.argb(alpha, 0, 0, 0)
-                val side = max(.4f, frame.width / 850) * (1 + random.nextFloat())
-                val x = frame.left + random.nextFloat() * frame.width
-                val y = frame.top + random.nextFloat() * frame.height
-                canvas.drawRect(x, y, x + side, y + side, grain)
-            }
-        }
-        if (look.scanlines && strength > 0) {
-            val line =
-                Paint().apply {
-                    color = Color.argb((45 * strength).roundToInt(), 16, 11, 30)
-                    strokeWidth = max(1f, frame.height / 600)
-                }
-            val step = max(2, (frame.height / 150).roundToInt())
-            for (y in 0..frame.height.toInt() step step) canvas.drawLine(
-                frame.left,
-                frame.top + y,
-                frame.right,
-                frame.top + y,
-                line,
-            )
-        }
-        if (options.vignetteEnabled && look.vignette * strength > 0) {
-            val shade =
-                Paint().apply {
-                    shader =
-                        RadialGradient(
-                            target.centerX(),
-                            target.centerY(),
-                            max(frame.width, frame.height) * .7f,
-                            intArrayOf(
-                                Color.TRANSPARENT,
-                                Color.argb((look.vignette * strength * 255).roundToInt(), 0, 0, 0),
-                            ),
-                            floatArrayOf(.4f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                }
-            canvas.drawRect(target, shade)
-        }
-        drawLeak(canvas, target, options.leak)
-        canvas.restore()
-    }
-
-    private fun soften(source: Bitmap): Bitmap {
-        val scale = min(1f, 120f / max(source.width, source.height))
-        val small =
-            Bitmap.createScaledBitmap(
-                source,
-                max(1, (source.width * scale).roundToInt()),
-                max(1, (source.height * scale).roundToInt()),
-                true,
-            )
-        val width = small.width
-        val height = small.height
-        var pixels = IntArray(width * height)
-        small.getPixels(pixels, 0, width, 0, 0, width, height)
-        if (small !== source) small.recycle()
-        repeat(2) {
-            val output = IntArray(pixels.size)
-            for (y in 0 until height) for (x in 0 until width) {
-                var r = 0
-                var g = 0
-                var b = 0
-                var a = 0
-                for (dy in -1..1) for (dx in -1..1) {
-                    val color =
-                        pixels[
-                            (y + dy).coerceIn(0, height - 1) * width +
-                                (x + dx).coerceIn(0, width - 1)]
-                    r += Color.red(color)
-                    g += Color.green(color)
-                    b += Color.blue(color)
-                    a += Color.alpha(color)
-                }
-                output[y * width + x] = Color.argb(a / 9, r / 9, g / 9, b / 9)
-            }
-            pixels = output
-        }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun drawLeak(canvas: Canvas, target: RectF, leak: LightLeak) {
@@ -465,23 +302,6 @@ class PhotoRenderer(context: Context) {
                 paint,
             )
         }
-    }
-
-    private fun drawStamp(canvas: Canvas, frame: PhotoRect, timestamp: Long) {
-        val text = SimpleDateFormat("dd MM ''yy", Locale.US).format(Date(timestamp))
-        drawText(
-            canvas,
-            text,
-            RectF(
-                frame.left + frame.width * .06f,
-                frame.bottom - frame.height * .12f,
-                frame.right - frame.width * .06f,
-                frame.bottom - frame.height * .05f,
-            ),
-            frame.width * .035f,
-            0xFFFFAB5B.toInt(),
-            false,
-        )
     }
 
     private fun drawText(

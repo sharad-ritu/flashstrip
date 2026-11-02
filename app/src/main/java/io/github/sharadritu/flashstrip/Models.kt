@@ -2,25 +2,19 @@ package io.github.sharadritu.flashstrip
 
 import java.io.File
 
-enum class CaptureMode(val label: String, val description: String) {
-    Photo("Photo", "One frame, your way"),
-    Booth("Booth", "Four poses, three seconds for each"),
-    Burst("Burst", "Four quick shots in one collage"),
-    Double("Double", "Layer two photos into one"),
+enum class CaptureMode(val label: String) {
+    Photo("Photo"),
+    Booth("Booth"),
 }
 
-data class CaptureStep(val countdownSeconds: Int, val pauseMillis: Long = 0)
-
-fun captureSteps(mode: CaptureMode, timer: Int): List<CaptureStep> =
+fun captureSteps(mode: CaptureMode, timer: Int): List<Int> =
     when (mode) {
-        CaptureMode.Photo,
-        CaptureMode.Double -> listOf(CaptureStep(timer))
-        CaptureMode.Booth -> List(4) { CaptureStep(3) }
-        CaptureMode.Burst ->
-            List(4) { CaptureStep(if (it == 0) timer else 0, if (it == 0) 0 else 180) }
+        CaptureMode.Photo -> listOf(timer)
+        CaptureMode.Booth -> List(4) { 3 }
     }
 
 enum class PhotoRatio(val label: String, val ratio: Float) {
+    Full("Full", 9f / 16),
     Portrait("3:4", .75f),
     Square("1:1", 1f),
     Landscape("4:3", 4f / 3),
@@ -58,12 +52,6 @@ enum class LightLeak(val label: String) {
     Prism("Prism"),
 }
 
-enum class ExposureBlend(val label: String) {
-    Soft("Soft blend"),
-    Screen("Lighten"),
-    Multiply("Darken"),
-}
-
 enum class ExportSize(val label: String, val longEdge: Int) {
     Standard("Standard", 1600),
     Large("Large", 2400),
@@ -76,19 +64,12 @@ enum class Pose(val number: Int) {
     Fourth(4),
 }
 
-enum class SequenceKind {
-    Booth,
-    Burst,
-}
-
 sealed interface PhotoSession {
-    val createdAt: Long
     val sources: List<File>
 }
 
 data class SinglePhoto(
     val source: File,
-    override val createdAt: Long = System.currentTimeMillis(),
 ) : PhotoSession {
     override val sources
         get() = listOf(source)
@@ -99,8 +80,6 @@ data class PhotoSequence(
     val second: File,
     val third: File,
     val fourth: File,
-    override val createdAt: Long = System.currentTimeMillis(),
-    val kind: SequenceKind = SequenceKind.Booth,
 ) : PhotoSession {
     override val sources
         get() = listOf(first, second, third, fourth)
@@ -114,29 +93,17 @@ data class PhotoSequence(
         }
 }
 
-data class DoubleExposure(
-    val first: File,
-    val second: File,
-    override val createdAt: Long = System.currentTimeMillis(),
-) : PhotoSession {
-    override val sources
-        get() = listOf(first, second)
-}
-
 data class EditOptions(
-    val look: Look = Look.Digicam,
+    val look: Look = Look.Original,
     val strength: Float = 1f,
     val layout: BoothLayout = BoothLayout.Strip,
     val border: FrameTone = FrameTone.Pearl,
-    val ratio: PhotoRatio = PhotoRatio.Portrait,
+    val ratio: PhotoRatio = PhotoRatio.Full,
     val frame: PhotoFrame = PhotoFrame.None,
     val leak: LightLeak = LightLeak.None,
     val grainEnabled: Boolean = true,
     val vignetteEnabled: Boolean = true,
-    val blend: ExposureBlend = ExposureBlend.Soft,
-    val exposureBalance: Float = .5f,
     val size: ExportSize = ExportSize.Standard,
-    val timestamp: Boolean = false,
     val caption: String = "",
 )
 

@@ -110,12 +110,9 @@ class ExpandedOptionsTest {
     }
 
     @Test
-    fun burstIsQuickWhileBoothAllowsTimeForEachPose() {
-        assertEquals(List(4) { CaptureStep(3) }, captureSteps(CaptureMode.Booth, 0))
-        val burst = captureSteps(CaptureMode.Burst, 5)
-        assertEquals(CaptureStep(5), burst.first())
-        assertEquals(List(3) { CaptureStep(0, 180) }, burst.drop(1))
-        assertEquals(listOf(CaptureStep(0)), captureSteps(CaptureMode.Double, 0))
+    fun boothAllowsThreeSecondsForEveryPose() {
+        assertEquals(listOf(3, 3, 3, 3), captureSteps(CaptureMode.Booth, 0))
+        assertEquals(listOf(10), captureSteps(CaptureMode.Photo, 10))
     }
 
     @Test
@@ -145,8 +142,8 @@ class ExpandedOptionsTest {
             )
         Look.entries.forEach { look ->
             assertArrayEquals(identity, look.color.matrix(0f), 0f)
-            assertTrue(look.matrix.all { it.isFinite() })
-            assertEquals(1f, look.matrix[18], 0f)
+            assertTrue(look.color.matrix().all { it.isFinite() })
+            assertEquals(1f, look.color.matrix()[18], 0f)
         }
     }
 

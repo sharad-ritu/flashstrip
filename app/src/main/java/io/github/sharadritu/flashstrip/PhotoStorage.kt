@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,23 +17,6 @@ import java.util.UUID
 class PhotoStorage(private val context: Context) {
     fun newSourceFile(): File =
         File(context.cacheDir, "sources").apply { mkdirs() }.resolve("${UUID.randomUUID()}.jpg")
-
-    fun importPhoto(uri: Uri): File {
-        val file = newSourceFile()
-        try {
-            val stream =
-                context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("The photo is unavailable.")
-            stream.use { input -> file.outputStream().use { input.copyTo(it) } }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Choose a supported image." }
-            return file
-        } catch (error: Throwable) {
-            file.delete()
-            throw error
-        }
-    }
 
     fun save(bitmap: Bitmap): Uri {
         val name = "Flashstrip_${System.currentTimeMillis()}.png"

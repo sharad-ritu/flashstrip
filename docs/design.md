@@ -8,7 +8,7 @@ Blush #F6E7EB, photo paper #FFF9F5, plum ink #392832, cherry #AA3454, muted plum
 
 ## Camera first
 
-The viewfinder occupies at least 78% of the usable screen. The default photo shape is a tall 9:16 frame. Only Photo and Booth appear above the shutter. Flash, Reset, and Tools overlay the viewfinder; the selected camera opens a separate style sheet. Timer, crop, grid, and import controls live in Tools.
+The viewfinder occupies at least 78% of the usable screen. The default photo shape is a tall 9:16 frame. Only Photo and Booth appear above the shutter. Flash, Reset, and Tools overlay the viewfinder; the selected camera opens a separate style sheet. Timer, crop, and grid controls live in Tools. Photo import is removed in version 0.3.1; the last-photo shortcut only reopens the current camera draft.
 
 There is no main-page filter carousel, catalog toolbar, brand heading, or shooting-mode explanation. Smaller photo shapes and booth framing appear over a dimmed live camera background so the crop remains clear.
 

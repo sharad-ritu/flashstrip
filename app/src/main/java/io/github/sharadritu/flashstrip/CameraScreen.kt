@@ -65,7 +65,6 @@ fun CameraScreen(
     onMode: (CaptureMode) -> Unit,
     onOptions: (EditOptions) -> Unit,
     onCaptured: (PhotoSession) -> Unit,
-    onImport: () -> Unit,
     onMessage: (String) -> Unit,
     lastSource: File? = null,
     onLastPhoto: (() -> Unit)? = null,
@@ -181,14 +180,13 @@ fun CameraScreen(
                             try {
                                 initialization.get()
                             } catch (_: Exception) {
-                                cameraError =
-                                    "The camera could not open. Try again, or import a photo."
+                                cameraError = "The camera could not open. Try again."
                             }
                     },
                     executor,
                 )
             } catch (_: Exception) {
-                cameraError = "This camera is unavailable. Try the other camera or import a photo."
+                cameraError = "This camera is unavailable. Try the other camera."
             }
         onDispose {
             active = false
@@ -345,7 +343,7 @@ fun CameraScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        cameraError ?: "Allow camera access to take photos, or import a photo.",
+                        cameraError ?: "Allow camera access to take photos.",
                         color = Color.White,
                         textAlign = TextAlign.Center,
                     )
@@ -498,14 +496,7 @@ fun CameraScreen(
                         Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
                     )
                 }
-            else
-                IconButton(
-                    onClick = onImport,
-                    enabled = !blocked,
-                    modifier = Modifier.testTag("import-photo"),
-                ) {
-                    Icon(Icons.Outlined.PhotoLibrary, "Import a photo", tint = Cherry)
-                }
+            else Spacer(Modifier.size(48.dp))
             Box(Modifier.size(76.dp).border(2.dp, Cherry, CircleShape).padding(6.dp)) {
                 FilledIconButton(
                     onClick = { if (capturing) captureJob?.cancel() else shoot() },
@@ -579,18 +570,6 @@ fun CameraScreen(
                     Text("Framing grid", Modifier.weight(1f))
                     Switch(checked = grid, onCheckedChange = { grid = it })
                 }
-                if (onCancelRetake == null)
-                    TextButton(
-                        onClick = {
-                            tools = false
-                            onImport()
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    ) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Import a photo")
-                    }
                 Text(
                     "${BuildConfig.VERSION_NAME}",
                     Modifier.padding(horizontal = 20.dp),

@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,24 +113,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
             if (granted && draft != null) export(draft, false)
             else message("Allow storage access to save a photo. You can still share it.")
         }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri != null) {
-                busy = true
-                scope.launch {
-                    try {
-                        val file = withContext(Dispatchers.IO) { storage.importPhoto(uri) }
-                        model.open(SinglePhoto(file), options)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        message("That photo could not be opened. Choose another image.")
-                    } finally {
-                        busy = false
-                    }
-                }
-            }
-        }
     BackHandler(enabled = model.screen != Screen.Camera) { if (!busy) goBack() }
 
     Box(Modifier.fillMaxSize()) {
@@ -147,13 +128,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     lastSource = model.lastDraft?.photos?.sources?.first(),
                     onOptions = { rememberOptions(it) },
                     onCaptured = { model.accept(it, options) },
-                    onImport = {
-                        picker.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                            ),
-                        )
-                    },
                     onMessage = ::message,
                     onLastPhoto = if (model.lastDraft != null) ({ model.reopen() }) else null,
                 )
@@ -168,7 +142,6 @@ fun FlashstripApp(model: FlashstripViewModel = viewModel()) {
                     onMode = {},
                     onOptions = {},
                     onCaptured = { model.accept(it, screen.options) },
-                    onImport = {},
                     onMessage = ::message,
                     onCancelRetake = ::goBack,
                     retakeAspect = frame.width / frame.height,

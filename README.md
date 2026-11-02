@@ -4,7 +4,7 @@ A native Android camera for camera-style photos and four-shot photo booths. Buil
 
 ## Take a photo
 
-The viewfinder takes most of the screen. Choose **Photo** or **Booth**, tap the camera-name button to choose a style, then use the shutter. Booth counts down three seconds before each of four shots. **Tools** contains the timer, photo shape, framing grid, and photo import. Flash and **Reset** sit over the viewfinder.
+The viewfinder takes most of the screen. Choose **Photo** or **Booth**, tap the camera-name button to choose a style, then use the shutter. Booth counts down three seconds before each of four shots. **Tools** contains the timer, photo shape, and framing grid. Flash and **Reset** sit over the viewfinder.
 
 Choose from eight cameras:
 
@@ -25,7 +25,7 @@ In review, change the camera or its strength, adjust grain and vignette, and add
 
 **Reset** on the camera restores Original, the tall Full photo shape, normal strength, standard export, and no frame or leak. It turns off the timer, flash, and grid, returns zoom to 1×, and selects Photo. It retains the front/back lens you are using. **Reset edits** in review clears the treatment, frames, and caption while keeping the source photo or booth shots.
 
-There are no date stamps, automatic watermarks, Burst mode, or Double Exposure mode. Blank captions leave blank paper. Only captions you enter appear on prints.
+Photos come from the camera; there is no photo import. There are no date stamps, automatic watermarks, Burst mode, or Double Exposure mode. Blank captions leave blank paper. Only captions you enter appear on prints.
 
 **Save** writes a PNG to Pictures/Flashstrip. **Share** opens Android's share sheet. Standard exports have a 1,600-pixel long edge; Large exports have a 2,400-pixel long edge. Original files stay unchanged. The last-photo shortcut retains the current draft while the app process survives.
 
@@ -65,7 +65,7 @@ The formatter downloads ktfmt 0.65 into the ignored `.tools` directory. Run it w
 - `CameraEffects.kt` implements detail, compression, tone response, lens effects, and texture. `Looks.kt` defines the eight camera signatures.
 - `LookPicker.kt` shows the camera sheet. `SampleScene.kt` draws its fallback illustration.
 - `ReviewScreen.kt` owns editing. `FlashstripViewModel.kt` retains the current draft and retakes across activity recreation.
-- `Composition.kt` computes crops and layouts. `PhotoRenderer.kt` composes previews and final images. `PhotoStorage.kt` imports, saves through MediaStore, and shares through FileProvider.
+- `Composition.kt` computes crops and layouts. `PhotoRenderer.kt` composes previews and final images. `PhotoStorage.kt` saves through MediaStore and shares through FileProvider.
 
 See [visual direction](docs/design.md), [verification](docs/verification.md), [system setup](docs/system-setup.md), and the [archived first-version decisions](docs/first-version.md). The [original concept](docs/original-spec.md) preserves the starting specification.
 

@@ -232,14 +232,6 @@ class PhotoRendererTest {
             } finally {
                 shared.recycle()
             }
-            val imported = storage.importPhoto(shareUri)
-            try {
-                val expected =
-                    context.contentResolver.openInputStream(shareUri)!!.use { it.readBytes() }
-                assertArrayEquals(expected, imported.readBytes())
-            } finally {
-                imported.delete()
-            }
         } finally {
             bitmap.recycle()
             source.delete()

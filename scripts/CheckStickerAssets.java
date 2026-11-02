@@ -14,7 +14,7 @@ import javax.imageio.ImageIO;
 class CheckStickerAssets {
     public static void main(String[] args) throws Exception {
         int checked = 0;
-        BufferedImage board = new BufferedImage(1840, 1360, BufferedImage.TYPE_INT_RGB);
+        BufferedImage board = new BufferedImage(1840, StickerPack.values().length * 170, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = board.createGraphics();
         graphics.setColor(new Color(0xF6E7EB));
         graphics.fillRect(0, 0, board.getWidth(), board.getHeight());
@@ -58,7 +58,7 @@ class CheckStickerAssets {
                     pack.ordinal() * 170 + (170 - height) / 2, width, height, null);
             }
         }
-        if (checked != 96) throw new IllegalStateException("Expected 96 stickers, checked " + checked);
+        if (checked != StickerDesign.values().length) throw new IllegalStateException("Incomplete sticker check: " + checked);
         graphics.dispose();
         if (args.length > 1) {
             File output = new File(args[1]);

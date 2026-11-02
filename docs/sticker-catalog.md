@@ -1,6 +1,6 @@
 # Sticker collection
 
-96 bundled illustrations for photos and booth prints. Each sticker can be added more than once, placed over photos or paper, dragged, resized, rotated, duplicated, brought to the front, or deleted. There are no fixed slots.
+144 bundled illustrations for photos and booth prints. Each sticker can be added more than once, placed over photos or paper, dragged, resized, rotated, duplicated, brought to the front, or deleted. There are no fixed slots.
 
 The collection uses original pastel illustrations with white die-cut edges, generated with the built-in image-generation tool. The PNG atlases retain their generated transparency. The app extracts the principal silhouette from each atlas cell and removes detached background flecks before displaying it. Artwork loads locally; the app does not call an AI service.
 
@@ -139,5 +139,73 @@ Atlas: [cozy.png](../app/src/main/assets/stickers/cozy.png)
 - Pink headphones
 - Book and tea
 - Daisy hat
+
+## Besties
+
+Atlas: [besties.png](../app/src/main/assets/stickers/besties.png)
+
+- Backpack corgi
+- Yarn kitten
+- Heart puppy
+- Shell otter
+- Orange capybara
+- Scarf red panda
+- Daisy hedgehog
+- Rainboot piglet
+- Star seal
+- Honey bear
+- Teacup mouse
+- Moon kitten
+
+## Ocean
+
+Atlas: [ocean.png](../app/src/main/assets/stickers/ocean.png)
+
+- Pink axolotl
+- Baby whale
+- Pastel dolphin
+- Sea turtle
+- Little seahorse
+- Lilac octopus
+- Ribbon jellyfish
+- Pearl crab
+- Happy starfish
+- Coral garden
+- Bow manta ray
+- Little pufferfish
+
+## Party
+
+Atlas: [party.png](../app/src/main/assets/stickers/party.png)
+
+- Birthday cake
+- Ribbon presents
+- Confetti popper
+- Pink disco ball
+- Pom-pom party hat
+- Balloon dog
+- Heart balloon
+- Party horn
+- Golden sparkler
+- Heart rosette
+- Pastel bunting
+- Floral gift bag
+
+## Retro
+
+Atlas: [retro.png](../app/src/main/assets/stickers/retro.png)
+
+- Floral VHS
+- Pink vinyl
+- Pastel roller skate
+- Little arcade
+- Heart flip phone
+- Rainbow television
+- Pastel game console
+- Rose radio
+- Movie clapperboard
+- Pixel pet keychain
+- Flower bicycle
+- Pink racing flag
 
 The complete generation prompts and layout-edit prompts are recorded in [sticker-artwork-prompts.json](sticker-artwork-prompts.json).

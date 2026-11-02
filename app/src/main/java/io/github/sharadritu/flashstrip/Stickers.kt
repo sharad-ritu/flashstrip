@@ -15,6 +15,10 @@ enum class StickerPack(val label: String, val asset: String) {
     Blooms("Blooms", "stickers/blooms.png"),
     Travel("Getaways", "stickers/travel.png"),
     Cozy("Cozy", "stickers/cozy.png"),
+    Besties("Besties", "stickers/besties.png"),
+    Ocean("Ocean", "stickers/ocean.png"),
+    Party("Party", "stickers/party.png"),
+    Retro("Retro", "stickers/retro.png"),
 }
 
 enum class StickerDesign(val label: String, val pack: StickerPack, val cell: Int) {
@@ -114,6 +118,54 @@ enum class StickerDesign(val label: String, val pack: StickerPack, val cell: Int
     Headphones("Pink headphones", StickerPack.Cozy, 9),
     Book("Book and tea", StickerPack.Cozy, 10),
     FloralHat("Daisy hat", StickerPack.Cozy, 11),
+    BackpackCorgi("Backpack corgi", StickerPack.Besties, 0),
+    YarnKitten("Yarn kitten", StickerPack.Besties, 1),
+    HeartPuppy("Heart puppy", StickerPack.Besties, 2),
+    ShellOtter("Shell otter", StickerPack.Besties, 3),
+    OrangeCapybara("Orange capybara", StickerPack.Besties, 4),
+    ScarfRedPanda("Scarf red panda", StickerPack.Besties, 5),
+    DaisyHedgehog("Daisy hedgehog", StickerPack.Besties, 6),
+    RainbootPiglet("Rainboot piglet", StickerPack.Besties, 7),
+    StarSeal("Star seal", StickerPack.Besties, 8),
+    HoneyBear("Honey bear", StickerPack.Besties, 9),
+    TeacupMouse("Teacup mouse", StickerPack.Besties, 10),
+    MoonKitten("Moon kitten", StickerPack.Besties, 11),
+    Axolotl("Pink axolotl", StickerPack.Ocean, 0),
+    BabyWhale("Baby whale", StickerPack.Ocean, 1),
+    Dolphin("Pastel dolphin", StickerPack.Ocean, 2),
+    SeaTurtle("Sea turtle", StickerPack.Ocean, 3),
+    Seahorse("Little seahorse", StickerPack.Ocean, 4),
+    Octopus("Lilac octopus", StickerPack.Ocean, 5),
+    Jellyfish("Ribbon jellyfish", StickerPack.Ocean, 6),
+    PearlCrab("Pearl crab", StickerPack.Ocean, 7),
+    Starfish("Happy starfish", StickerPack.Ocean, 8),
+    CoralGarden("Coral garden", StickerPack.Ocean, 9),
+    MantaRay("Bow manta ray", StickerPack.Ocean, 10),
+    Pufferfish("Little pufferfish", StickerPack.Ocean, 11),
+    BirthdayCake("Birthday cake", StickerPack.Party, 0),
+    GiftStack("Ribbon presents", StickerPack.Party, 1),
+    ConfettiPopper("Confetti popper", StickerPack.Party, 2),
+    DiscoBall("Pink disco ball", StickerPack.Party, 3),
+    PartyHat("Pom-pom party hat", StickerPack.Party, 4),
+    BalloonDog("Balloon dog", StickerPack.Party, 5),
+    HeartBalloon("Heart balloon", StickerPack.Party, 6),
+    PartyHorn("Party horn", StickerPack.Party, 7),
+    Sparkler("Golden sparkler", StickerPack.Party, 8),
+    RosetteAward("Heart rosette", StickerPack.Party, 9),
+    Bunting("Pastel bunting", StickerPack.Party, 10),
+    GiftBag("Floral gift bag", StickerPack.Party, 11),
+    VhsTape("Floral VHS", StickerPack.Retro, 0),
+    VinylRecord("Pink vinyl", StickerPack.Retro, 1),
+    RollerSkate("Pastel roller skate", StickerPack.Retro, 2),
+    ArcadeMachine("Little arcade", StickerPack.Retro, 3),
+    FlipPhone("Heart flip phone", StickerPack.Retro, 4),
+    VintageTv("Rainbow television", StickerPack.Retro, 5),
+    GameConsole("Pastel game console", StickerPack.Retro, 6),
+    PortableRadio("Rose radio", StickerPack.Retro, 7),
+    Clapperboard("Movie clapperboard", StickerPack.Retro, 8),
+    PixelPet("Pixel pet keychain", StickerPack.Retro, 9),
+    FlowerBicycle("Flower bicycle", StickerPack.Retro, 10),
+    RacingFlag("Pink racing flag", StickerPack.Retro, 11),
 }
 
 @JvmInline
@@ -123,16 +175,24 @@ value class StickerId(val value: String) {
     }
 }
 
+object StickerSizing {
+    const val Min = .05f
+    const val Default = .25f
+    const val Max = 1f
+}
+
 /** Centers are fractions of the finished image; size is a fraction of its shorter edge. */
 data class StickerTransform(
     val x: Float = .5f,
     val y: Float = .5f,
-    val size: Float = .30f,
+    val size: Float = StickerSizing.Default,
     val rotation: Float = 0f,
 ) {
     init {
         require(x.isFinite() && x in 0f..1f && y.isFinite() && y in 0f..1f)
-        require(size.isFinite() && size in .06f..4f && rotation.isFinite())
+        require(
+            size.isFinite() && size in StickerSizing.Min..StickerSizing.Max && rotation.isFinite(),
+        )
     }
 
     fun gesture(
@@ -144,7 +204,7 @@ data class StickerTransform(
         degrees: Float,
     ): StickerTransform {
         val center = StickerPoint(x * width, y * height)
-        val resized = (size * zoom).coerceIn(.06f, 4f)
+        val resized = (size * zoom).coerceIn(StickerSizing.Min, StickerSizing.Max)
         val appliedZoom = resized / size
         val offset =
             rotatePoint(

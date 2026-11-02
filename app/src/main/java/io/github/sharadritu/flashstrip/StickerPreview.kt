@@ -91,8 +91,9 @@ internal fun StickerPreview(
     }
     val photoPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val interaction =
-        if (!editable) Modifier.clickable(enabled = onTap != null) { onTap?.invoke() }
-        else
+        if (!editable) {
+            if (onTap == null) Modifier else Modifier.clickable { onTap() }
+        } else
             Modifier.pointerInput(bitmap.width, bitmap.height, touchRadius) {
                 try {
                     awaitEachGesture {

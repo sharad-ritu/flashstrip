@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
 internal val Shell = Color(0xFFF6E7EB)
 internal val Paper = Color(0xFFFFF9F5)
@@ -29,6 +30,7 @@ internal val Rim = Color(0xFFD8B9C5)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(0xFFF6E7EB.toInt(), 0xFFF6E7EB.toInt()),

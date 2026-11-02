@@ -38,3 +38,7 @@ No packages or dependencies were added. The custom GPU preview, shader assets, a
 No system packages or application dependencies were added. The built-in image-generation tool produced eight original illustrated sticker atlases and refined their layout for extraction. Final transparent PNGs are copied into `app/src/main/assets/stickers`; their prompts are in `docs/sticker-artwork-prompts.json`. The app uses bundled artwork without calling an image-generation service.
 
 Host verification uses the existing Java 17 image decoder and Python standard library. It calls the compiled Kotlin cutout algorithm and can save a contact sheet under ignored `artifacts/`. The Android app and emulator were not launched, and no APK was installed for this update.
+
+## Version 0.6 update
+
+No system packages were installed. AndroidX `core-splashscreen:1.2.0` is the only new app dependency; Gradle downloads it into the existing cache. Native vector drawables supply adaptive, monochrome, and legacy launcher icons plus the splash mark. Four more illustrated atlases were generated and packaged with the built-in image-generation tool. Prompts and final asset paths are recorded in `docs/sticker-artwork-prompts.json`. The existing CameraX resolution selector and capture-start callback support capture tuning and feedback. JVM and host artwork checks run without starting Android; installation and app testing still require an explicit request.

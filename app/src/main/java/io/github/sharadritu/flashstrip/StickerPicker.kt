@@ -13,7 +13,6 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -27,7 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private sealed interface StickerThumbnailState {
+internal sealed interface StickerThumbnailState {
     data object Loading : StickerThumbnailState
 
     data class Ready(val bitmap: Bitmap) : StickerThumbnailState
@@ -39,10 +38,11 @@ private sealed interface StickerThumbnailState {
 @Composable
 internal fun StickerPicker(
     renderer: PhotoRenderer,
+    pack: StickerPack,
+    onPack: (StickerPack) -> Unit,
     onSelect: (StickerDesign) -> Unit,
     onClose: () -> Unit,
 ) {
-    var pack by rememberSaveable { mutableStateOf(StickerPack.Cuties) }
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -70,7 +70,7 @@ internal fun StickerPicker(
                 val value = StickerPack.entries[index]
                 FilterChip(
                     selected = pack == value,
-                    onClick = { pack = value },
+                    onClick = { onPack(value) },
                     label = { Text(value.label) },
                     modifier = Modifier.testTag("sticker-pack-${value.name}"),
                 )
@@ -87,21 +87,7 @@ internal fun StickerPicker(
             ) {
                 items(StickerDesign.entries.filter { it.pack == pack }, key = { it.name }) { design
                     ->
-                    val state by
-                        produceState<StickerThumbnailState>(StickerThumbnailState.Loading, design) {
-                            value =
-                                try {
-                                    StickerThumbnailState.Ready(
-                                        withContext(Dispatchers.IO) {
-                                            renderer.stickerBitmap(design)
-                                        },
-                                    )
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (_: Exception) {
-                                    StickerThumbnailState.Failed
-                                }
-                        }
+                    val state = rememberStickerThumbnail(design, renderer)
                     Column(
                         Modifier.fillMaxWidth()
                             .clickable(enabled = state is StickerThumbnailState.Ready) {
@@ -151,4 +137,25 @@ internal fun StickerPicker(
             }
         }
     }
+}
+
+@Composable
+internal fun rememberStickerThumbnail(
+    design: StickerDesign,
+    renderer: PhotoRenderer,
+): StickerThumbnailState {
+    val state by
+        produceState<StickerThumbnailState>(StickerThumbnailState.Loading, design, renderer) {
+            value =
+                try {
+                    StickerThumbnailState.Ready(
+                        withContext(Dispatchers.IO) { renderer.stickerBitmap(design) },
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    StickerThumbnailState.Failed
+                }
+        }
+    return state
 }

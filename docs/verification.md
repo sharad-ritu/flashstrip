@@ -1,5 +1,23 @@
 # Verification
 
+## Version 0.6.0
+
+The user requested more sticker collections, clearer sticker controls, faster capture, a tab indicator without an underline, and a new app icon and splash screen.
+
+The old size slider covered 0.06 to 4 times the image's shorter edge. A thumb 30% along that slider selected 1.242, or 124.2% of the shorter edge. Size now starts at 25% and stays between 5% and 100%. The slider maps directly to that fraction, displays the percentage, and has minus, plus, and Reset controls. A thumbnail strip selects covered stickers. Duplicate, To front, Delete, and Done have text labels; Clear all stickers is in the overflow menu. The gallery remembers its last collection during review. Filled cherry pills identify the active editing tab.
+
+Besties, Ocean, Party, and Retro add 48 illustrations, bringing the library to 144 across twelve collections. All 144 cutouts pass the production extractor check. The extracted contact sheet was inspected at `artifacts/sticker-library-0.6.png`. The built-in image-generation tool created the new artwork and corrected atlas spacing and background transparency. Final PNGs are in `app/src/main/assets/stickers`; generation prompts and bundled asset paths are in `sticker-artwork-prompts.json`.
+
+Photo capture retains the highest available native resolution. Booth requests a smaller source budget based on the largest print frame, the full window's aspect ratio as a conservative viewfinder-crop bound, and a ten-percent margin. Hardware can choose a nearby supported resolution. Resolution changes occur before binding when the mode changes, not between booth shots. Flash and zoom survive mode changes. Shutter feedback follows the capture-start callback. CameraX already defaults to minimizing capture latency; setting that mode explicitly is not evidence of a speed increase.
+
+The first review render no longer waits 150 ms. Its edge follows the measured display area within 480 to 960 pixels, replacing the fixed 1,100-pixel render. Later edits use an 80 ms debounce. Opening the enlarged view requests 1,600 pixels separately. Export-size changes and sticker gestures do not rerun the base treatment. Tests cover native photo policy, booth crop budgets across seven layouts and five window ratios, preview sizing, and the sticker-size regression. Actual shutter and review latency have not been measured on a phone.
+
+A tilted photo strip, heart, and flash sparkle replace the old camera icon. Adaptive launcher resources include a monochrome layer; Android 7 has a rounded legacy icon. The matching splash uses AndroidX `core-splashscreen:1.2.0`, a static mark below Android 12, and a 360 ms settling animation on newer versions. No timer or second splash activity holds launch open. Host rendering of the production vector paths confirmed that all visible artwork fits the 66 dp safe circle, with a maximum radius of 32.06 dp. Circle, rounded-square, themed, and static splash artwork were inspected at `artifacts/flashstrip-branding-0.6.png`. This check does not execute Android drawables or animations.
+
+On November 2, 2026, Kotlin formatting, Android lint, all 26 JVM tests, Android-test-source compilation, the native-preview architecture guard, and the optimized APK build passed. Lint reports no errors and 29 existing advisory warnings; the new window-size and monochrome-icon warnings were corrected. All twelve packaged atlases match the checked PNGs. Signature verification passes with the same signer as 0.5.0. The manifest declares version 0.6.0 and version code 9. Inspection of the APK's compiled resources confirms the legacy and adaptive icons, monochrome layer, static and animated splash variants, animation target, and starting theme. The removed custom preview processor remains absent.
+
+No app, emulator, installation, or Android instrumentation tests were run. Touch interactions, final control layout, physical camera behavior, native splash playback, and Android-rendered exports remain unverified for this version. No system packages were installed; the splash library is the only new application dependency.
+
 ## Version 0.5.0
 
 The user requested a larger illustrated sticker library inspired by pastel stationery references, and free placement and resizing instead of fixed corner/gap slots.

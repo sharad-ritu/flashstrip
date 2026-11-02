@@ -1,0 +1,4 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_flashstrip">
+    <target android:name="strip" android:animation="@animator/splash_settle" />
+</animated-vector>

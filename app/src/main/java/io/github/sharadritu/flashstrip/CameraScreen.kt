@@ -8,6 +8,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.net.Uri
 import android.provider.Settings
+import android.util.Size
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,9 +16,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +42,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -80,9 +86,33 @@ fun CameraScreen(
     val executor = remember { ContextCompat.getMainExecutor(context) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val minimumViewfinderAspect =
+        (minOf(windowSize.width, windowSize.height).toFloat() /
+                maxOf(1, windowSize.width, windowSize.height))
+            .coerceIn(.2f, .75f)
+    val captureSize =
+        remember(mode, onCancelRetake != null, minimumViewfinderAspect) {
+            captureResolution(
+                mode == CaptureMode.Booth || onCancelRetake != null,
+                minimumViewfinderAspect,
+            )
+        }
+    val captureSelector =
+        remember(captureSize) {
+            val strategy =
+                captureSize?.let {
+                    ResolutionStrategy(
+                        Size(it.width, it.height),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                    )
+                } ?: ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+            ResolutionSelector.Builder().setResolutionStrategy(strategy).build()
+        }
     val controller = remember {
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
     }
     val previewView = remember {
@@ -114,6 +144,14 @@ fun CameraScreen(
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
     var shot by remember { mutableIntStateOf(0) }
+    var shutterPulse by remember { mutableIntStateOf(0) }
+    val shutterFade = remember { Animatable(0f) }
+    LaunchedEffect(shutterPulse) {
+        if (shutterPulse > 0) {
+            shutterFade.snapTo(.35f)
+            shutterFade.animateTo(0f, tween(160))
+        }
+    }
     val capturing = captureJob != null
     val blocked = capturing || busy
     val sequence = mode == CaptureMode.Booth && onCancelRetake == null
@@ -151,14 +189,18 @@ fun CameraScreen(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    DisposableEffect(owner, granted, front, retry) {
+    DisposableEffect(front, retry) {
+        flash = false
+        zoom = 1f
+        onDispose {}
+    }
+    DisposableEffect(owner, granted, front, retry, captureSize) {
         var active = true
         ready = false
         cameraError = null
-        flash = false
-        zoom = 1f
         if (granted)
             try {
+                controller.imageCaptureResolutionSelector = captureSelector
                 controller.cameraSelector =
                     if (front) CameraSelector.DEFAULT_FRONT_CAMERA
                     else CameraSelector.DEFAULT_BACK_CAMERA
@@ -187,6 +229,9 @@ fun CameraScreen(
         if (ready)
             controller.imageCaptureFlashMode =
                 if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+    }
+    LaunchedEffect(ready) {
+        if (ready) controller.setZoomRatio(zoom)
     }
     fun changeZoom(value: Float) {
         val future = controller.setZoomRatio(value)
@@ -228,7 +273,10 @@ fun CameraScreen(
                         }
                         countdown = 0
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        files += controller.capture(storage.newSourceFile(), front, executor)
+                        files +=
+                            controller.capture(storage.newSourceFile(), front, executor) {
+                                shutterPulse++
+                            }
                     }
                 val photos =
                     if (sequence) PhotoSequence(files[0], files[1], files[2], files[3])
@@ -336,6 +384,11 @@ fun CameraScreen(
                             Text("Open settings", color = Color.White)
                         }
                 }
+            if (shutterFade.value > 0f)
+                Box(
+                    Modifier.matchParentSize()
+                        .background(Color.White.copy(alpha = shutterFade.value)),
+                )
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -568,6 +621,7 @@ private suspend fun LifecycleCameraController.capture(
     file: File,
     front: Boolean,
     executor: Executor,
+    onStarted: () -> Unit,
 ): File = suspendCancellableCoroutine { continuation ->
     val output =
         ImageCapture.OutputFileOptions.Builder(file)
@@ -578,6 +632,10 @@ private suspend fun LifecycleCameraController.capture(
             output,
             executor,
             object : ImageCapture.OnImageSavedCallback {
+                override fun onCaptureStarted() {
+                    if (continuation.isActive) onStarted()
+                }
+
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                     if (continuation.isActive) continuation.resume(file) else file.delete()
                 }

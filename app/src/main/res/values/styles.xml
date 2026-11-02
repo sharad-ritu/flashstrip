@@ -6,5 +6,16 @@
         <item name="android:navigationBarColor">#F6E7EB</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:colorAccent">#AA3454</item>
+        <item name="android:windowBackground">@color/brand_blush</item>
+    </style>
+    <style name="Theme.Flashstrip.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/brand_blush</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/brand_cherry</item>
+        <item name="windowSplashScreenAnimationDuration">360</item>
+        <item name="postSplashScreenTheme">@style/Theme.Flashstrip</item>
+        <item name="android:statusBarColor">@color/brand_blush</item>
+        <item name="android:navigationBarColor">@color/brand_blush</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -22,10 +22,10 @@ class StickerTest {
     }
 
     @Test
-    fun catalogHasEightCompleteCollectionsAndUniqueCells() {
-        assertEquals(8, StickerPack.entries.size)
-        assertEquals(96, StickerDesign.entries.size)
-        assertEquals(96, StickerDesign.entries.map { it.pack to it.cell }.toSet().size)
+    fun catalogHasTwelveCompleteCollectionsAndUniqueCells() {
+        assertEquals(12, StickerPack.entries.size)
+        assertEquals(144, StickerDesign.entries.size)
+        assertEquals(144, StickerDesign.entries.map { it.pack to it.cell }.toSet().size)
         StickerPack.entries.forEach { pack ->
             assertEquals(
                 (0..11).toList(),
@@ -76,7 +76,7 @@ class StickerTest {
                 .gesture(1000f, 1000f, StickerPoint(400f, 400f), StickerPoint(20f, 30f), 1.5f, 90f)
         assertEquals(.27f, pose.x, .001f)
         assertEquals(.58f, pose.y, .001f)
-        assertEquals(.45f, pose.size, .001f)
+        assertEquals(.375f, pose.size, .001f)
         assertEquals(90f, pose.rotation, .001f)
     }
 
@@ -102,11 +102,11 @@ class StickerTest {
                 )
         assertEquals(1f, large.x, 0f)
         assertEquals(0f, large.y, 0f)
-        assertEquals(4f, large.size, 0f)
+        assertEquals(StickerSizing.Max, large.size, 0f)
         assertTrue(large.rotation in -180f..180f)
         val small =
             large.gesture(400f, 600f, StickerPoint(400f, 0f), StickerPoint(0f, 0f), .00001f, 0f)
-        assertEquals(.06f, small.size, 0f)
+        assertEquals(StickerSizing.Min, small.size, 0f)
     }
 
     @Test

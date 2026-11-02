@@ -1,0 +1,5 @@
+<resources>
+    <color name="brand_cherry">#AA3454</color>
+    <color name="brand_blush">#F6E7EB</color>
+    <item type="drawable" name="ic_splash">@drawable/ic_flashstrip</item>
+</resources>

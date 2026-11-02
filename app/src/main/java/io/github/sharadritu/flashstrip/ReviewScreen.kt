@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,14 +25,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -79,14 +83,27 @@ fun ReviewScreen(
     val tabs = EditTab.entries
     val activeTab = tab
     var stickerPicker by remember { mutableStateOf(false) }
+    var stickerPack by rememberSaveable { mutableStateOf(StickerPack.Cuties) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var selectedStickerId by remember { mutableStateOf<StickerId?>(null) }
     var styles by remember { mutableStateOf(false) }
     val options = draft.options
-    val selectedSticker = options.stickers.firstOrNull { it.id == selectedStickerId }
     // Gesture updates only redraw overlays; the expensive photo treatment has a stable key.
-    val renderDraft = draft.copy(options = options.copy(stickers = emptyList()))
+    val renderDraft =
+        draft.copy(options = options.copy(stickers = emptyList(), size = ExportSize.Standard))
+    val previewEdge =
+        remember(renderDraft, viewportSize) {
+            reviewPreviewEdge(renderDraft, viewportSize.width, viewportSize.height)
+        }
     val preview by
-        produceState<PreviewState>(PreviewState.Rendering(null), renderDraft, original, retry) {
+        produceState<PreviewState>(
+            PreviewState.Rendering(null),
+            renderDraft,
+            original,
+            retry,
+            previewEdge,
+        ) {
+            if (previewEdge == 0) return@produceState
             val prior =
                 when (val current = value) {
                     is PreviewState.Ready -> current.bitmap
@@ -94,7 +111,7 @@ fun ReviewScreen(
                     PreviewState.Failed -> null
                 }
             value = PreviewState.Rendering(prior)
-            delay(150)
+            if (prior != null) delay(80)
             value =
                 try {
                     val effective =
@@ -108,7 +125,9 @@ fun ReviewScreen(
                             )
                         else renderDraft
                     PreviewState.Ready(
-                        withContext(Dispatchers.Default) { renderer.render(effective, 1100) },
+                        withContext(Dispatchers.Default) {
+                            renderer.render(effective, previewEdge)
+                        },
                     )
                 } catch (error: CancellationException) {
                     throw error
@@ -167,7 +186,10 @@ fun ReviewScreen(
         }
         if (!keyboard)
             Box(
-                Modifier.weight(1.1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.weight(1.1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .onSizeChanged { viewportSize = it },
                 contentAlignment = Alignment.Center,
             ) {
                 if (bitmap != null)
@@ -225,26 +247,36 @@ fun ReviewScreen(
                         tint = Cherry,
                     )
             }
-        ScrollableTabRow(
-            selectedTabIndex = tabs.indexOf(activeTab),
-            containerColor = Shell,
-            contentColor = Cherry,
-            edgePadding = 12.dp,
-            divider = {},
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .background(Paper, RoundedCornerShape(24.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             tabs.forEach { value ->
-                Tab(
-                    selected = activeTab == value,
-                    onClick = {
-                        focus.clearFocus()
-                        tab = value
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.testTag("edit-${value.name}"),
-                    text = {
-                        Text(if (value == EditTab.Looks) "Style" else value.name, fontSize = 13.sp)
-                    },
-                )
+                Box(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (activeTab == value) Cherry else Color.Transparent)
+                        .selectable(
+                            selected = activeTab == value,
+                            enabled = !busy,
+                            role = Role.Tab,
+                        ) {
+                            focus.clearFocus()
+                            tab = value
+                        }
+                        .testTag("edit-${value.name}")
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (value == EditTab.Looks) "Style" else value.name,
+                        color = if (activeTab == value) Color.White else Muted,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
         key(activeTab) {
@@ -441,160 +473,19 @@ fun ReviewScreen(
                     }
                     EditTab.Stickers -> {
                         item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "Make it yours",
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                TextButton(
-                                    onClick = {
-                                        update(options.copy(stickers = emptyList()))
-                                        selectedStickerId = null
-                                    },
-                                    enabled = !busy && options.stickers.isNotEmpty(),
-                                    modifier = Modifier.testTag("clear-stickers"),
-                                ) {
-                                    Text("Clear all")
-                                }
-                            }
-                            Button(
-                                onClick = { stickerPicker = true },
+                            StickerControls(
+                                stickers = options.stickers,
+                                selectedId = selectedStickerId,
+                                renderer = renderer,
                                 enabled = !busy,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .testTag("add-stickers"),
-                            ) {
-                                Icon(Icons.Outlined.Add, null, Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Browse ${StickerDesign.entries.size} stickers")
-                            }
-                            Text(
-                                "Drag to move. Pinch or use the corner handle to resize and rotate.",
-                                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                                onAdd = { stickerPicker = true },
+                                onSelect = { selectedStickerId = it },
+                                onChange = { update(options.copy(stickers = it)) },
+                                onTransform = { id, transform ->
+                                    original = false
+                                    onStickerTransform(id, transform)
+                                },
                             )
-                        }
-                        if (selectedSticker != null) {
-                            item {
-                                Row(
-                                    Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        selectedSticker.design.label,
-                                        Modifier.weight(1f),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            update(
-                                                options.copy(
-                                                    stickers =
-                                                        options.stickers.filterNot {
-                                                            it.id == selectedSticker.id
-                                                        } + selectedSticker,
-                                                ),
-                                            )
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.testTag("sticker-front"),
-                                    ) {
-                                        Icon(Icons.Outlined.FlipToFront, "Bring sticker to front")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val copy =
-                                                selectedSticker.copy(
-                                                    id = StickerId.create(),
-                                                    transform =
-                                                        selectedSticker.transform.copy(
-                                                            x =
-                                                                (selectedSticker.transform.x + .06f)
-                                                                    .coerceAtMost(1f),
-                                                            y =
-                                                                (selectedSticker.transform.y + .06f)
-                                                                    .coerceAtMost(1f),
-                                                        ),
-                                                )
-                                            update(options.copy(stickers = options.stickers + copy))
-                                            selectedStickerId = copy.id
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.testTag("duplicate-sticker"),
-                                    ) {
-                                        Icon(Icons.Outlined.ContentCopy, "Duplicate sticker")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            update(
-                                                options.copy(
-                                                    stickers =
-                                                        options.stickers.filterNot {
-                                                            it.id == selectedSticker.id
-                                                        },
-                                                ),
-                                            )
-                                            selectedStickerId = null
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.testTag("delete-sticker"),
-                                    ) {
-                                        Icon(Icons.Outlined.DeleteOutline, "Delete sticker")
-                                    }
-                                }
-                            }
-                            item {
-                                Column(Modifier.padding(horizontal = 22.dp)) {
-                                    Text(
-                                        "Size",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Muted,
-                                    )
-                                    Slider(
-                                        value = selectedSticker.transform.size,
-                                        onValueChange = { value ->
-                                            update(
-                                                options.copy(
-                                                    stickers =
-                                                        options.stickers.map {
-                                                            if (it.id == selectedSticker.id)
-                                                                it.copy(
-                                                                    transform =
-                                                                        it.transform.copy(
-                                                                            size = value,
-                                                                        ),
-                                                                )
-                                                            else it
-                                                        },
-                                                ),
-                                            )
-                                        },
-                                        valueRange = .06f..4f,
-                                        enabled = !busy,
-                                        modifier =
-                                            Modifier.testTag("sticker-size").semantics {
-                                                contentDescription = "Sticker size"
-                                            },
-                                    )
-                                }
-                            }
-                        } else if (options.stickers.isNotEmpty()) {
-                            item {
-                                Text(
-                                    "Tap a sticker on your photo to edit it.",
-                                    Modifier.padding(horizontal = 20.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Muted,
-                                )
-                            }
                         }
                     }
                     EditTab.Finish -> {
@@ -688,15 +579,36 @@ fun ReviewScreen(
         )
     if (stickerPicker)
         StickerPicker(
-            renderer,
-            { design ->
+            renderer = renderer,
+            pack = stickerPack,
+            onPack = { stickerPack = it },
+            onSelect = { design ->
                 val sticker = PlacedSticker(design)
                 update(options.copy(stickers = options.stickers + sticker))
                 selectedStickerId = sticker.id
             },
-            { stickerPicker = false },
+            onClose = { stickerPicker = false },
         )
-    if (zoom && bitmap != null) ZoomPhoto(bitmap, options.stickers, renderer) { zoom = false }
+    if (zoom && bitmap != null) {
+        val enlarged by
+            produceState(bitmap, renderDraft, original) {
+                try {
+                    val effective =
+                        if (original)
+                            renderDraft.copy(
+                                options =
+                                    renderDraft.options.copy(look = Look.Original, strength = 1f),
+                            )
+                        else renderDraft
+                    value = withContext(Dispatchers.Default) { renderer.render(effective, 1600) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    /* Keep the existing preview if enlargement fails. */
+                }
+            }
+        ZoomPhoto(enlarged, options.stickers, renderer) { zoom = false }
+    }
 }
 
 @Composable
